@@ -6,13 +6,16 @@ import {
   type Camera, type Leg, type LonLat, type Scene,
 } from './timeline'
 import { addLines, addRings, toShape, type Shape, type View } from './fastglobe'
+import { DEFAULT_LOOK, type Look } from './look'
+import { clearingsAt } from './clearings'
+import { sunOver } from './sun'
+import { drawSurface, surfaceLimit, type Sky } from './surface'
+import { THEMES, type Drawn, type Stroke, type Theme } from './themes'
 import type { Piece, World } from './world'
 
 export const FONT = '"Overpass Variable", system-ui, sans-serif'
-const STAR = '#eef1ff'
-const MIST = '#a3afd6'
-const LAMP = '#ffb454'
-const CORE = '#fff3dc'
+/** Bulutların dönüşü, derece / saniye. */
+const CLOUD_DRIFT = 0.35
 const HAIRLINE = 0.00092
 const DEG = Math.PI / 180
 
@@ -62,14 +65,18 @@ const lights = airports.map((a) => {
   return { x: Math.cos(la) * Math.cos(lo), y: Math.cos(la) * Math.sin(lo), z: Math.sin(la), rank: a.rank }
 })
 
-const stars = (() => {
-  let seed = 20260101
-  const rnd = () => {
+/** Tohumlu rastgele sayı; her cihazda aynı diziyi verir. */
+function random(seed: number): () => number {
+  return () => {
     seed = (seed + 0x6d2b79f5) | 0
     let r = Math.imul(seed ^ (seed >>> 15), 1 | seed)
     r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r
     return ((r ^ (r >>> 14)) >>> 0) / 4294967296
   }
+}
+
+const stars = (() => {
+  const rnd = random(20260101)
   return Array.from({ length: 420 }, () => ({ x: rnd(), y: rnd(), size: 0.0007 + 0.0016 * rnd() ** 4, a: 0.2 + 0.7 * rnd() ** 2 }))
 })()
 
@@ -103,9 +110,10 @@ function sprite(rgb: string, halo: number): HTMLCanvasElement {
  * Verilen anın karesini çizer. Durum tutmaz; önizleme ve dışa aktarma bunu kullanır.
  * world henüz yüklenmediyse küre haritasız çizilir.
  */
-export function render(ctx: Ctx, scene: Scene, world: World | null, t: number, w: number, h: number): void {
+export function render(ctx: Ctx, scene: Scene, world: World | null, t: number, w: number, h: number, look: Look = DEFAULT_LOOK): void {
+  const T: Theme = THEMES[look.theme]
   const L = layout(w, h)
-  const cam = cameraAt(scene, t)
+  const cam = cameraAt(scene, t, T.drawn ? undefined : surfaceLimit(look.theme))
   const radius = L.m * Math.exp(lerp(cam.zoom, Math.log(L.outroRadius), cam.outro))
   const cx = lerp(L.globe[0], L.outroGlobe[0], cam.outro)
   const cy = lerp(L.globe[1], L.outroGlobe[1], cam.outro)
@@ -113,41 +121,56 @@ export function render(ctx: Ctx, scene: Scene, world: World | null, t: number, w
   ctx.save()
   ctx.globalAlpha = 1
   ctx.lineCap = ctx.lineJoin = 'round'
-  drawSky(ctx, cam, w, h, L.m)
+  drawSky(ctx, T, cam.lon, w, h, L.m)
 
   // Ekranın en uzak köşesine kadar olan kısım; ötesi hiç hesaplanmaz.
   const reach = Math.hypot(Math.max(cx, w - cx), Math.max(cy, h - cy))
   const visible = reach >= radius ? 90 : Math.min(90, Math.asin(reach / radius) / DEG + 1)
   const projection = geoOrthographic().scale(radius).translate([cx, cy]).rotate([-cam.lon, -cam.lat]).clipAngle(visible)
 
-  drawGlobe(ctx, world, cam, visible, radius, cx, cy, L.m, w, h)
-  drawRoutes(ctx, projection, scene, t, L.m, L)
-  drawText(ctx, scene, t, L, w, h)
+  if (T.drawn) drawGlobe(ctx, T.drawn, world, cam, visible, radius, cx, cy, L.m, w, h)
+  else {
+    const sky: Sky | undefined =
+      look.theme === 'bulutlu' ? { clouds: { drift: CLOUD_DRIFT * t, clearings: clearingsAt(scene, t) } }
+      : look.theme === 'gunduz' ? { sun: sunOver(scene, t) } : undefined
+    if (!drawSurface(ctx, { lon: cam.lon, lat: cam.lat, radius, cx, cy }, w, h, L.m, sky)) {
+      // Fotoğraf inene kadar boş, koyu bir küre
+      ctx.fillStyle = T.swatch[0]
+      ctx.beginPath(); ctx.arc(cx, cy, radius, 0, 7); ctx.fill()
+    }
+    if (look.borders && world) {
+      const view: View = { lon: cam.lon, lat: cam.lat, radius, cx, cy, width: w, height: h }
+      drawLines(ctx, detailFor(world, radius / L.m).borders.filter(facing(cam, visible)), view, T.borders, HAIRLINE * L.m)
+    }
+  }
+  drawRoutes(ctx, T, projection, scene, t, L.m, L)
+  drawText(ctx, T, scene, t, L, w, h)
   ctx.restore()
 }
 
-/** Yalnızca küre ve rotalar, saydam zeminde; mobil başlıkta kullanılır. */
+/** Yalnızca küre ve rotalar, saydam zeminde; mobil başlıkta kullanılır. Sayfanın parçası olduğu için hep gece renklerindedir. */
 export function renderEmblem(ctx: Ctx, scene: Scene, world: World, size: number): void {
   const cam = cameraAt(scene, scene.duration)
+  const T = THEMES.gece
   const radius = size * 0.4, c = size / 2
   ctx.clearRect(0, 0, size, size)
   ctx.save()
   ctx.lineCap = ctx.lineJoin = 'round'
-  drawGlobe(ctx, world, cam, 90, radius, c, c, size, size, size)
+  drawGlobe(ctx, T.drawn, world, cam, 90, radius, c, c, size, size, size)
   const projection = geoOrthographic().scale(radius).translate([c, c]).rotate([-cam.lon, -cam.lat]).clipAngle(90)
-  drawRoutes(ctx, projection, scene, scene.duration, size * 1.6, null)
+  drawRoutes(ctx, T, projection, scene, scene.duration, size * 1.6, null)
   ctx.restore()
 }
 
-function drawSky(ctx: Ctx, cam: Camera, w: number, h: number, m: number) {
+function drawSky(ctx: Ctx, T: Theme, lon: number, w: number, h: number, m: number) {
   const g = ctx.createLinearGradient(0, 0, 0, h)
-  g.addColorStop(0, '#050816')
-  g.addColorStop(1, '#0b1230')
+  g.addColorStop(0, T.sky[0])
+  g.addColorStop(1, T.sky[1])
   ctx.fillStyle = g
   ctx.fillRect(0, 0, w, h)
   // Küre döndükçe gökyüzü de kayar; 360°'de tam bir tur attığı için dikiş görünmez.
-  const shift = cam.lon / 360
-  const dot = sprite('223,230,255', 0.1)
+  const shift = lon / 360
+  const dot = sprite(T.stars, 0.1)
   for (const s of stars) {
     const x = (((s.x - shift) % 1) + 1) % 1
     const r = Math.max(s.size * m, 0.4) * 3.6
@@ -157,85 +180,98 @@ function drawSky(ctx: Ctx, cam: Camera, w: number, h: number, m: number) {
   ctx.globalAlpha = 1
 }
 
+/** Uzaklığa göre harita ayrıntısı. */
+const detailFor = (world: World, zoom: number) => world[zoom < 0.75 ? 0 : zoom < 2 ? 1 : 2]
+
+/** Parça kürenin görünen yüzünde mi? */
+function facing(cam: Camera, visible: number) {
+  const sinLat = Math.sin(cam.lat * DEG), cosLat = Math.cos(cam.lat * DEG)
+  return (p: Piece) => {
+    const la = p.center[1] * DEG
+    const cos = sinLat * Math.sin(la) + cosLat * Math.cos(la) * Math.cos((p.center[0] - cam.lon) * DEG)
+    return Math.acos(clamp(cos, -1, 1)) < visible * DEG + p.radius
+  }
+}
+
+// Binlerce noktalı bu çizgiler 1080p'de 1 pikseli geçmemeli: tarayıcı daha kalınını kat kat yavaş çizer.
+function drawLines(ctx: Ctx, shapes: Shape[], view: View, stroke: string, width: number) {
+  const p = new Path2D()
+  addLines(p, shapes, view)
+  ctx.save()
+  ctx.lineCap = 'butt'
+  ctx.lineJoin = 'bevel'
+  ctx.strokeStyle = stroke
+  ctx.lineWidth = width
+  ctx.stroke(p)
+  ctx.restore()
+}
+
 function drawGlobe(
-  ctx: Ctx, world: World | null, cam: Camera, visible: number,
+  ctx: Ctx, T: Drawn, world: World | null, cam: Camera, visible: number,
   R: number, cx: number, cy: number, m: number, w: number, h: number,
 ) {
   // Atmosfer
   if (visible >= 90) {
     const halo = ctx.createRadialGradient(cx, cy, R * 0.97, cx, cy, R + m * 0.1)
-    halo.addColorStop(0, 'rgba(110,150,255,.5)')
-    halo.addColorStop(0.18, 'rgba(82,120,235,.22)')
-    halo.addColorStop(1, 'rgba(60,90,210,0)')
+    halo.addColorStop(0, T.halo[0])
+    halo.addColorStop(0.18, T.halo[1])
+    halo.addColorStop(1, T.halo[2])
     ctx.fillStyle = halo
     ctx.fillRect(0, 0, w, h)
   }
   const disk = new Path2D()
   disk.arc(cx, cy, R, 0, 7)
   const sea = ctx.createRadialGradient(cx - R * 0.25, cy - R * 0.35, 0, cx, cy, R)
-  sea.addColorStop(0, '#111d48')
-  sea.addColorStop(0.75, '#0b1333')
-  sea.addColorStop(1, '#0a102b')
+  sea.addColorStop(0, T.sea[0])
+  sea.addColorStop(0.75, T.sea[1])
+  sea.addColorStop(1, T.sea[2])
   ctx.fillStyle = sea
   ctx.fill(disk)
 
-  // Binlerce noktalı bu çizgiler 1080p'de 1 pikseli geçmemeli: tarayıcı daha kalınını kat kat yavaş çizer.
   ctx.save()
   ctx.lineCap = 'butt'
   ctx.lineJoin = 'bevel'
   const view: View = { lon: cam.lon, lat: cam.lat, radius: R, cx, cy, width: w, height: h }
-  const lines = (shapes: Shape[], stroke: string, width: number) => {
-    const p = new Path2D()
-    addLines(p, shapes, view)
-    ctx.strokeStyle = stroke
-    ctx.lineWidth = width * m
-    ctx.stroke(p)
-  }
-  lines(graticule, 'rgba(130,155,235,.12)', HAIRLINE)
+  drawLines(ctx, graticule, view, T.graticule, HAIRLINE * m)
 
   if (world) {
-    const detail = world[R < m * 0.75 ? 0 : R < m * 2 ? 1 : 2]
-    const sinLat = Math.sin(cam.lat * DEG), cosLat = Math.cos(cam.lat * DEG)
-    const near = (p: Piece) => {
-      const la = p.center[1] * DEG
-      const cos = sinLat * Math.sin(la) + cosLat * Math.cos(la) * Math.cos((p.center[0] - cam.lon) * DEG)
-      return Math.acos(clamp(cos, -1, 1)) < visible * DEG + p.radius
-    }
+    const detail = detailFor(world, R / m)
+    const near = facing(cam, visible)
     const land = new Path2D()
     addRings(land, detail.land.filter(near), view)
     ctx.save()
     if (visible >= 90) ctx.clip(disk)
-    ctx.fillStyle = '#1d2a57'
+    ctx.fillStyle = T.land
     ctx.fill(land, 'evenodd')
-    ctx.strokeStyle = 'rgba(150,175,250,.6)'
+    ctx.strokeStyle = T.coast
     ctx.lineWidth = HAIRLINE * m
     ctx.stroke(land)
     ctx.restore()
-    lines(detail.borders.filter(near), 'rgba(140,162,232,.42)', HAIRLINE)
+    drawLines(ctx, detail.borders.filter(near), view, T.border, HAIRLINE * m)
   }
 
   ctx.restore()
 
-  drawLights(ctx, cam, R, cx, cy, m, w, h)
+  drawLights(ctx, T.lights, cam, R, cx, cy, m, w, h)
 
   // Kenara doğru kararan gölge küreye hacim verir.
   if (visible >= 90) {
     const shade = ctx.createRadialGradient(cx - R * 0.2, cy - R * 0.25, R * 0.45, cx, cy, R)
-    shade.addColorStop(0, 'rgba(5,8,22,0)')
-    shade.addColorStop(1, 'rgba(5,8,22,.62)')
+    shade.addColorStop(0, T.shade[0])
+    shade.addColorStop(1, T.shade[1])
     ctx.fillStyle = shade
     ctx.fill(disk)
-    ctx.strokeStyle = 'rgba(150,180,255,.45)'
+    ctx.strokeStyle = T.rim
     ctx.lineWidth = 0.0016 * m
     ctx.stroke(disk)
   }
 }
 
-function drawLights(ctx: Ctx, cam: Camera, R: number, cx: number, cy: number, m: number, w: number, h: number) {
+function drawLights(ctx: Ctx, rgb: string, cam: Camera, R: number, cx: number, cy: number, m: number, w: number, h: number) {
   const lo = cam.lon * DEG, la = cam.lat * DEG
   const cl = Math.cos(lo), sl = Math.sin(lo), cp = Math.cos(la), sp = Math.sin(la)
   const grow = clamp(R / m, 0.6, 1.7)
-  const small = sprite('255,217,160', 0.06), big = sprite('255,217,160', 0.2)
+  const small = sprite(rgb, 0.06), big = sprite(rgb, 0.2)
   // Küre uzaktayken en küçük meydanlar zaten seçilmez.
   const minor = clamp((R / m - 0.6) / 0.6)
   for (const p of lights) {
@@ -254,14 +290,19 @@ function drawLights(ctx: Ctx, cam: Camera, R: number, cx: number, cy: number, m:
   ctx.globalAlpha = 1
 }
 
-const ROUTE: [string, number, number][] = [[LAMP, 0.032, 0.07], [LAMP, 0.018, 0.1], [LAMP, 0.009, 0.24], ['#ffc478', 0.0036, 1]]
+/** Sayaç ve şehir adının bulunduğu yerler; buraya harita yazısı konmaz. */
+const reserved = (L: Layout): Rect[] => [
+  { x: 0, y: L.km - 0.09 * L.m, w: L.pad + 0.44 * L.m, h: 0.12 * L.m },
+  { x: 0, y: L.caption - 0.12 * L.m, w: L.pad + 0.5 * L.m, h: 0.21 * L.m },
+]
+
 const STEPS = 72
 function arc(leg: Leg, s0: number, s1: number): GeoJSON.LineString {
   const n = Math.max(2, Math.ceil(STEPS * (s1 - s0)))
   return { type: 'LineString', coordinates: Array.from({ length: n + 1 }, (_, i) => leg.path(lerp(s0, s1, i / n))) }
 }
 
-function drawRoutes(ctx: Ctx, projection: GeoProjection, scene: Scene, t: number, m: number, L: Layout | null) {
+function drawRoutes(ctx: Ctx, T: Theme, projection: GeoProjection, scene: Scene, t: number, m: number, L: Layout | null) {
   const at = segmentAt(scene, t)
   if (!at) return
   const { seg, p } = at
@@ -271,7 +312,7 @@ function drawRoutes(ctx: Ctx, projection: GeoProjection, scene: Scene, t: number
   const s = planeProgress(p)
   const done = seg.kind === 'hold' || seg.kind === 'outro' ? seg.leg + 1 : seg.leg
 
-  const stroke = (geometry: GeoJSON.LineString[], layers: [string, number, number][]) => {
+  const stroke = (geometry: GeoJSON.LineString[], layers: Stroke[]) => {
     if (!geometry.length) return
     const p2 = new Path2D()
     path.context(p2 as unknown as CanvasRenderingContext2D)
@@ -288,23 +329,23 @@ function drawRoutes(ctx: Ctx, projection: GeoProjection, scene: Scene, t: number
   // Aynı rota birkaç kez uçulduysa üst üste binip patlamasın diye bir kez çizilir.
   const unique = new Map<string, Leg>()
   for (const l of scene.legs.slice(0, done)) unique.set([l.from.iata, l.to.iata].sort().join(), l)
-  stroke([...unique.values()].map((l) => arc(l, 0, 1)), ROUTE)
+  stroke([...unique.values()].map((l) => arc(l, 0, 1)), T.route)
 
   // İz: uçağa yaklaştıkça parlayan parçalar. Varışta sönerek kalıcı çizgiye karışır.
   const trail = flying ? 1 : seg.kind === 'hold' ? 1 - smooth(p * 2.5) : 0
-  if (flying && s > 0) stroke([arc(leg, 0, s)], ROUTE)
+  if (flying && s > 0) stroke([arc(leg, 0, s)], T.route)
   if (trail > 0) {
     const head = flying ? s : 1
     const tail = Math.max(0, head - 0.35)
     const N = 14
     if (head > 0) for (let i = 0; i < N; i++) {
       const k = ((i + 1) / N) ** 2 * trail
-      stroke([arc(leg, lerp(tail, head, i / N), lerp(tail, head, (i + 1) / N))], [[LAMP, 0.02, 0.16 * k], [CORE, 0.0055, k]])
+      stroke([arc(leg, lerp(tail, head, i / N), lerp(tail, head, (i + 1) / N))], T.trail.map(([c, width, a]) => [c, width, a * k]))
     }
   }
 
-  drawStops(ctx, projection, scene, seg.leg, flying ? s : done > seg.leg ? 1 : 0, seg.kind, p, m, L)
-  drawPlane(ctx, projection, scene, t, m)
+  drawStops(ctx, T, projection, scene, seg.leg, flying ? s : done > seg.leg ? 1 : 0, seg.kind, p, m, L)
+  drawPlane(ctx, T, projection, scene, t, m)
 }
 
 /** Dünya'nın ön yüzündeki bir noktanın ekrandaki yeri. */
@@ -315,7 +356,7 @@ function project(projection: GeoProjection, c: LonLat): [number, number] | null 
   return out
 }
 
-function drawStops(ctx: Ctx, projection: GeoProjection, scene: Scene, current: number, s: number, kind: string, p: number, m: number, L: Layout | null) {
+function drawStops(ctx: Ctx, T: Theme, projection: GeoProjection, scene: Scene, current: number, s: number, kind: string, p: number, m: number, L: Layout | null) {
   const leg = scene.legs[current]!
   // Öncelik sırası: şimdiki uçuşun uçları önce, sonra en yeniden en eskiye.
   const seen = new Map<string, { iata: string; at: LonLat }>()
@@ -329,10 +370,7 @@ function drawStops(ctx: Ctx, projection: GeoProjection, scene: Scene, current: n
   ctx.textBaseline = 'alphabetic'
   ctx.textAlign = 'left'
   // Sayaç ve şehir adının bulunduğu yerlere etiket yazılmaz.
-  const boxes: Rect[] = !L || kind === 'outro' ? [] : [
-    { x: 0, y: L.km - 0.09 * m, w: L.pad + 0.44 * m, h: 0.12 * m },
-    { x: 0, y: L.caption - 0.12 * m, w: L.pad + 0.5 * m, h: 0.21 * m },
-  ]
+  const boxes: Rect[] = !L || kind === 'outro' ? [] : reserved(L)
   const labels: { iata: string; x: number; y: number; alpha: number }[] = []
   for (const stop of seen.values()) {
     const xy = project(projection, stop.at)
@@ -342,17 +380,17 @@ function drawStops(ctx: Ctx, projection: GeoProjection, scene: Scene, current: n
     if (stop.iata === leg.to.iata && kind === 'hold') {
       // Varış halkası
       ctx.globalAlpha = (1 - smooth(p * 1.4)) * 0.9
-      ctx.strokeStyle = CORE
+      ctx.strokeStyle = T.stop.ring
       ctx.lineWidth = 0.003 * m
       ctx.beginPath()
       ctx.arc(x, y, m * (0.012 + 0.06 * smooth(p * 1.4)), 0, 7)
       ctx.stroke()
     }
     ctx.globalAlpha = visited ? 0.3 : 0.12
-    ctx.fillStyle = LAMP
+    ctx.fillStyle = T.stop.halo
     ctx.beginPath(); ctx.arc(x, y, 0.014 * m, 0, 7); ctx.fill()
     ctx.globalAlpha = visited ? 1 : 0.7
-    ctx.fillStyle = CORE
+    ctx.fillStyle = T.stop.dot
     ctx.beginPath(); ctx.arc(x, y, 0.0058 * m, 0, 7); ctx.fill()
 
     if (!L) continue // küçük amblemde yazı okunmaz
@@ -363,8 +401,8 @@ function drawStops(ctx: Ctx, projection: GeoProjection, scene: Scene, current: n
     labels.push({ iata: stop.iata, x: box.x, y: y - size * 0.3, alpha: visited ? 1 : 0.7 })
   }
   ctx.lineWidth = 0.007 * m
-  ctx.strokeStyle = 'rgba(8,13,34,.75)'
-  ctx.fillStyle = STAR
+  ctx.strokeStyle = T.stop.edge
+  ctx.fillStyle = T.ink
   for (const l of labels) {
     ctx.globalAlpha = l.alpha
     ctx.strokeText(l.iata, l.x, l.y)
@@ -380,7 +418,7 @@ function heading(projection: GeoProjection, leg: Leg, s: number): number {
   return Math.atan2(b[0] - a[0], a[1] - b[1])
 }
 
-function drawPlane(ctx: Ctx, projection: GeoProjection, scene: Scene, t: number, m: number) {
+function drawPlane(ctx: Ctx, T: Theme, projection: GeoProjection, scene: Scene, t: number, m: number) {
   const { seg, p } = segmentAt(scene, t)!
   const leg = scene.legs[seg.leg]!
   const next = scene.legs[seg.leg + 1]
@@ -421,14 +459,14 @@ function drawPlane(ctx: Ctx, projection: GeoProjection, scene: Scene, t: number,
   ctx.translate(xy[0], xy[1])
   ctx.globalAlpha = alpha
   const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, size * 2)
-  glow.addColorStop(0, 'rgba(255,196,110,.5)')
-  glow.addColorStop(1, 'rgba(255,180,84,0)')
+  glow.addColorStop(0, T.plane.glow[0])
+  glow.addColorStop(1, T.plane.glow[1])
   ctx.fillStyle = glow
   ctx.fillRect(-size * 2, -size * 2, size * 4, size * 4)
   ctx.rotate(angle)
   ctx.scale(size, size)
-  ctx.fillStyle = '#fffaf0'
-  ctx.strokeStyle = '#0a1028'
+  ctx.fillStyle = T.plane.fill
+  ctx.strokeStyle = T.plane.edge
   ctx.lineWidth = 0.14
   ctx.beginPath()
   // Yukarı bakan yolcu uçağı; sağ yarı, sonra ayna görüntüsü.
@@ -470,7 +508,7 @@ function digits(ctx: Ctx, s: string, x: number, y: number, size: number, weight:
   return x
 }
 
-function drawText(ctx: Ctx, scene: Scene, t: number, L: Layout, w: number, h: number) {
+function drawText(ctx: Ctx, T: Theme, scene: Scene, t: number, L: Layout, w: number, h: number) {
   const at = segmentAt(scene, t)
   if (!at) return
   const { seg, p } = at
@@ -484,8 +522,8 @@ function drawText(ctx: Ctx, scene: Scene, t: number, L: Layout, w: number, h: nu
   // Yazının altı her zaman okunur kalsın.
   const scrim = (y0: number, y1: number, a: number) => {
     const g = ctx.createLinearGradient(0, y0, 0, y1)
-    g.addColorStop(0, 'rgba(5,8,22,0)')
-    g.addColorStop(1, `rgba(5,8,22,${a})`)
+    g.addColorStop(0, `rgba(${T.scrim},0)`)
+    g.addColorStop(1, `rgba(${T.scrim},${a})`)
     ctx.fillStyle = g
     ctx.fillRect(0, Math.min(y0, y1), w, Math.abs(y1 - y0))
   }
@@ -495,14 +533,14 @@ function drawText(ctx: Ctx, scene: Scene, t: number, L: Layout, w: number, h: nu
 
   if (seg.kind === 'intro') {
     ctx.globalAlpha = smooth(p / 0.12) * (1 - smooth((p - 0.6) / 0.2))
-    text(ctx, `${YEAR}`, pad, L.caption - m * 0.02, m * 0.2, 800, STAR)
-    text(ctx, 'uçuşlarım', pad, L.caption + m * 0.07, m * 0.085, 400, MIST)
+    text(ctx, `${YEAR}`, pad, L.caption - m * 0.02, m * 0.2, 800, T.ink)
+    text(ctx, 'uçuşlarım', pad, L.caption + m * 0.07, m * 0.085, 400, T.soft)
   }
 
   // Km sayacı
   ctx.globalAlpha = live
-  const end = digits(ctx, num(kmAt(scene, t)), pad, L.km, m * 0.088, 800, STAR)
-  text(ctx, 'km', end + m * 0.016, L.km, m * 0.044, 500, MIST)
+  const end = digits(ctx, num(kmAt(scene, t)), pad, L.km, m * 0.088, 800, T.ink)
+  text(ctx, 'km', end + m * 0.016, L.km, m * 0.044, 500, T.soft)
 
   // Varış yazısı: inişten hemen önce belirir, bir sonraki kalkışta kaybolur.
   const nextSeg = scene.segments[scene.segments.indexOf(seg) + 1]
@@ -512,19 +550,19 @@ function drawText(ctx: Ctx, scene: Scene, t: number, L: Layout, w: number, h: nu
     if (alpha <= 0) return
     ctx.globalAlpha = alpha
     const y = L.caption + slide * m * 0.03
-    text(ctx, l.to.city, pad, y, m * 0.125, 800, STAR, room)
-    const x = pad + text(ctx, l.to.iata, pad, y + m * 0.068, m * 0.052, 800, LAMP)
-    if (l.date) text(ctx, dayMonth.format(new Date(`${l.date}T00:00:00Z`)), x + m * 0.028, y + m * 0.068, m * 0.052, 400, STAR)
+    text(ctx, l.to.city, pad, y, m * 0.125, 800, T.ink, room)
+    const x = pad + text(ctx, l.to.iata, pad, y + m * 0.068, m * 0.052, 800, T.accent)
+    if (l.date) text(ctx, dayMonth.format(new Date(`${l.date}T00:00:00Z`)), x + m * 0.028, y + m * 0.068, m * 0.052, 400, T.ink)
   }
   const enroute = (l: Leg, alpha: number) => {
     if (alpha <= 0) return
     ctx.globalAlpha = alpha
     const y = L.caption + m * 0.068, size = m * 0.052
-    const x = pad + text(ctx, l.from.iata, pad, y, size, 800, STAR) + m * 0.02
-    ctx.strokeStyle = MIST
+    const x = pad + text(ctx, l.from.iata, pad, y, size, 800, T.ink) + m * 0.02
+    ctx.strokeStyle = T.soft
     ctx.lineWidth = m * 0.003
     ctx.beginPath(); ctx.moveTo(x, y - size * 0.33); ctx.lineTo(x + m * 0.07, y - size * 0.33); ctx.stroke()
-    text(ctx, l.to.iata, x + m * 0.09, y, size, 800, STAR)
+    text(ctx, l.to.iata, x + m * 0.09, y, size, 800, T.ink)
   }
   if (seg.kind === 'fly') {
     const into = smooth((p - 0.8) / 0.14)
@@ -540,34 +578,34 @@ function drawText(ctx: Ctx, scene: Scene, t: number, L: Layout, w: number, h: nu
     arrival(leg, 1 - smooth(p * 6), 0)
   }
 
-  if (seg.kind === 'outro') drawSummary(ctx, scene, p, L)
+  if (seg.kind === 'outro') drawSummary(ctx, T, scene, p, L)
   ctx.globalAlpha = 1
 }
 
-function drawSummary(ctx: Ctx, scene: Scene, p: number, L: Layout) {
+function drawSummary(ctx: Ctx, T: Theme, scene: Scene, p: number, L: Layout) {
   const { m, summary: r } = L
   const { flights, km, airports: ports, countries } = scene.totals
   const rows: [string, number][] = [['Uçuş', flights], ['Kilometre', km], ['Havalimanı', ports], ['Ülke', countries]]
   const reveal = (from: number) => smooth((p - from) / 0.12)
 
   ctx.globalAlpha = reveal(0.24)
-  text(ctx, `${YEAR} uçuşlarım`, r.x, r.y - m * 0.035, m * 0.06, 800, STAR, r.w)
+  text(ctx, `${YEAR} uçuşlarım`, r.x, r.y - m * 0.035, m * 0.06, 800, T.ink, r.w)
 
   const step = r.h / rows.length
   rows.forEach(([label, value], i) => {
     const a = reveal(0.28 + i * 0.05)
     ctx.globalAlpha = a
     const y = r.y + step * i
-    ctx.strokeStyle = 'rgba(150,170,235,.28)'
+    ctx.strokeStyle = T.rule
     ctx.lineWidth = m * 0.0018
     ctx.beginPath(); ctx.moveTo(r.x, y); ctx.lineTo(r.x + r.w, y); ctx.stroke()
     const base = y + step * 0.72
     const size = Math.min(step * 0.66, m * 0.085)
-    text(ctx, label, r.x, base, size * 0.62, 400, MIST)
+    text(ctx, label, r.x, base, size * 0.62, 400, T.soft)
     const shown = num(value * smooth((p - 0.28 - i * 0.05) / 0.25))
     ctx.font = `800 ${size}px ${FONT}`
     ctx.textAlign = 'right'
-    text(ctx, shown, r.x + r.w, base, size, 800, i === 1 ? LAMP : STAR)
+    text(ctx, shown, r.x + r.w, base, size, 800, i === 1 ? T.accent : T.ink)
     ctx.textAlign = 'left'
   })
 }

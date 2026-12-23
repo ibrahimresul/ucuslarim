@@ -16,6 +16,8 @@ export interface Leg {
   from: Airport
   to: Airport
   date?: string
+  /** Güneşin hesaplandığı gün: uçuş tarihi, yoksa bugün. */
+  day: string
   km: number
   /** Bu uçuştan önce tamamlanan toplam km. */
   kmBefore: number
@@ -29,6 +31,8 @@ type Kind = 'intro' | 'jump' | 'fly' | 'hold' | 'outro'
 export interface Segment { kind: Kind; leg: number; start: number; end: number }
 
 export interface Scene {
+  /** Tarihi olmayan uçuşların günü, YYYY-AA-GG. */
+  today: string
   legs: Leg[]
   segments: Segment[]
   duration: number
@@ -43,6 +47,12 @@ export const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x))
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 export const smooth = (p: number) => { const x = clamp(p); return x * x * (3 - 2 * x) }
 const smoother = (p: number) => { const x = clamp(p); return x * x * x * (x * (6 * x - 15) + 10) }
+/**
+ * Yakınlığı bir sınırın altında tutar; sınıra yaklaşırken yumuşakça yavaşlar, uzakta hiçbir şeyi değiştirmez.
+ * Uydu fotoğrafı bulanıklaşacak kadar yaklaşılmasın diye kullanılır.
+ */
+export const softCap = (zoom: number, limit?: number) =>
+  limit === undefined ? zoom : limit - 0.12 * Math.log1p(Math.exp((limit - zoom) / 0.12))
 const deltaLon = (a: number, b: number) => ((((b - a) % 360) + 540) % 360) - 180
 
 /** Kutuplara yaklaşırken kameranın enlemini yumuşakça sınırlar; yoksa küre kendi etrafında savrulur. */
@@ -63,7 +73,12 @@ const flySeconds = (km: number) => clamp(1.5 + km / 3200, 1.6, 4.6)
 const HOLD = 1.2
 const jumpSeconds = (km: number) => clamp(0.9 + km / 8000, 0.9, 1.8)
 
-export function createScene(flights: Flight[]): Scene {
+const localToday = () => {
+  const d = new Date()
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-')
+}
+
+export function createScene(flights: Flight[], today = localToday()): Scene {
   const legs: Leg[] = []
   let km = 0
   for (const f of flights) {
@@ -73,7 +88,7 @@ export function createScene(flights: Flight[]): Scene {
     const d = distanceKm(from, to)
     const cruise = cruiseZoom(d)
     legs.push({
-      from, to, date: f.date, km: d, kmBefore: km, cruise,
+      from, to, date: f.date, day: f.date ?? today, km: d, kmBefore: km, cruise,
       path: geoInterpolate([from.lon, from.lat], [to.lon, to.lat]),
       startZoom: airportZoom(cruise), endZoom: airportZoom(cruise),
     })
@@ -110,7 +125,7 @@ export function createScene(flights: Flight[]): Scene {
 
   const used = new Map(legs.flatMap((l) => [l.from, l.to]).map((a) => [a.iata, a]))
   return {
-    legs, segments, duration: Math.min(t, MAX_DURATION),
+    today, legs, segments, duration: Math.min(t, MAX_DURATION),
     totals: { flights: legs.length, km, airports: used.size, countries: new Set([...used.values()].map((a) => a.cc)).size },
     center: centerOf(legs),
   }
@@ -147,7 +162,12 @@ function follow(a: Airport, b: Airport, path: (s: number) => LonLat, z0: number,
   }
 }
 
-export function cameraAt(scene: Scene, t: number): Camera {
+export function cameraAt(scene: Scene, t: number, limit?: number): Camera {
+  const cam = rawCamera(scene, t)
+  return { ...cam, zoom: softCap(cam.zoom, limit) }
+}
+
+function rawCamera(scene: Scene, t: number): Camera {
   const at = segmentAt(scene, t)
   if (!at) return { lon: 32, lat: 30, zoom: GLOBE_ZOOM, outro: 0 }
   const { seg, p } = at

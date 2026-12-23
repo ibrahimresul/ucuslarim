@@ -1,5 +1,7 @@
 import { FORMATS, type Format } from './formats'
 import { YEAR } from './flights'
+import type { Look } from './look'
+import { prepareSurface, SurfaceError, surfaceReady } from './surface'
 import { render } from './render'
 import type { Scene } from './timeline'
 import type { World } from './world'
@@ -13,6 +15,7 @@ export interface ExportOptions {
   scene: Scene
   world: World
   format: Format
+  look: Look
   signal: AbortSignal
   /** Seçilen yol belli olduğunda (ve yol değişirse yeniden) çağrılır. */
   onMethod: (m: Method) => void
@@ -32,12 +35,15 @@ export class UnsupportedError extends Error {}
 export async function exportVideo(o: ExportOptions): Promise<ExportResult> {
   const lock = await keepAwake()
   try {
+    await prepareSurface(o.look.theme)
+    o.signal.throwIfAborted()
     if (await canUseWebCodecs(o.format)) {
       o.onMethod('webcodecs')
       try {
         return await withMediabunny(o)
       } catch (err) {
         o.signal.throwIfAborted()
+        if (err instanceof SurfaceError) throw err
         // Bazı cihazlar destek bildirip kodlarken hata veriyor; o zaman yedek yola geçilir.
         console.warn('WebCodecs başarısız, MediaRecorder deneniyor:', err)
       }
@@ -50,6 +56,12 @@ export async function exportVideo(o: ExportOptions): Promise<ExportResult> {
   } finally {
     lock?.release().catch(() => undefined)
   }
+}
+
+/** Doku kaybolduysa (ekran kartı belleği boşaltıldı) eksik kare yazmak yerine dışa aktarma durur. */
+function draw(ctx: CanvasRenderingContext2D, { scene, world, look }: ExportOptions, t: number, w: number, h: number) {
+  if (!surfaceReady(look.theme)) throw new SurfaceError('Ekran kartı uydu görüntüsünü bellekten attı. Diğer sekmeleri kapatıp yeniden dene.')
+  render(ctx, scene, world, t, w, h, look)
 }
 
 async function keepAwake(): Promise<WakeLockSentinel | undefined> {
@@ -92,7 +104,8 @@ const breathe = () => new Promise<void>((resolve) => {
   port2.postMessage(0)
 })
 
-async function withMediabunny({ scene, world, format, signal, onProgress }: ExportOptions): Promise<ExportResult> {
+async function withMediabunny(o: ExportOptions): Promise<ExportResult> {
+  const { scene, format, signal, onProgress } = o
   const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, Quality } = await loadMediabunny()
   const { canvas, ctx, w, h } = makeCanvas(format)
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() })
@@ -104,7 +117,7 @@ async function withMediabunny({ scene, world, format, signal, onProgress }: Expo
     for (let i = 0; i < total; i++) {
       signal.throwIfAborted()
       const t = frameTime(i, scene.duration)
-      render(ctx, scene, world, t, w, h)
+      draw(ctx, o, t, w, h)
       await source.add(i / FPS, 1 / FPS)
       onProgress((i + 1) / total, t)
       if (i % 3 === 0) await breathe()
@@ -130,9 +143,10 @@ function recorderMime(): string | undefined {
   ].find((m) => MediaRecorder.isTypeSupported(m))
 }
 
-async function withMediaRecorder({ scene, world, format, signal, onProgress }: ExportOptions, mimeType: string): Promise<ExportResult> {
+async function withMediaRecorder(o: ExportOptions, mimeType: string): Promise<ExportResult> {
+  const { scene, format, signal, onProgress } = o
   const { canvas, ctx, w, h } = makeCanvas(format)
-  render(ctx, scene, world, 0, w, h)
+  draw(ctx, o, 0, w, h)
   const stream = canvas.captureStream(FPS)
   const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: BITRATE })
   const chunks: Blob[] = []
@@ -150,7 +164,7 @@ async function withMediaRecorder({ scene, world, format, signal, onProgress }: E
         if (i !== frame) {
           frame = i
           const t = Math.min(scene.duration, i / FPS)
-          render(ctx, scene, world, t, w, h)
+          try { draw(ctx, o, t, w, h) } catch (err) { reject(err); return }
           onProgress(Math.min(1, t / scene.duration), t)
         }
         // Son kare de kayda girsin diye kısa bir pay bırakılır.

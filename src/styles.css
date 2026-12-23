@@ -26,11 +26,18 @@ button { cursor: pointer; background: none; border: 0; padding: 0; touch-action:
 .formats label { position: relative; display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 2px 14px 0; border-radius: 8px; color: var(--mist); cursor: pointer; }
 .formats input { position: absolute; inset: 0; opacity: 0; cursor: pointer; margin: 0; }
 .formats i { height: 16px; max-width: 20px; border: 1.5px solid currentColor; border-radius: 2px; margin-top: -3px; }
-.formats label:last-child i { height: auto; width: 20px; }
+.stage-top .formats label:last-child i { height: auto; width: 20px; }
 .formats small { opacity: 0.75; }
 .formats label:hover { color: var(--star); }
 .formats label:has(:checked) { color: var(--star); background: var(--dusk); }
 .formats label:has(:focus-visible) { outline: 2px solid var(--lamp); }
+.looks { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 22px; margin-top: -8px; }
+.themes svg { width: 24px; height: 24px; margin-top: -3px; border-radius: 50%; box-shadow: 0 0 0 1px var(--line); }
+.borders { display: flex; align-items: center; gap: 8px; min-height: 44px; color: var(--mist); cursor: pointer; }
+.borders:hover, .borders:has(:checked) { color: var(--star); }
+.borders input { width: 18px; height: 18px; margin: -3px 0 0; accent-color: var(--lamp); }
+.borders .short { display: none; }
+.surface-note { position: absolute; margin: 0; padding: 8px 14px 6px; border-radius: 8px; background: #03050fd0; color: var(--star); font-variant-numeric: tabular-nums; }
 .close { display: none; }
 .frame { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; }
 .frame canvas { display: block; border-radius: 6px; outline: 1px solid #1a2447; }
@@ -151,6 +158,13 @@ progress::-moz-progress-bar { background: var(--lamp); }
   .formats { gap: 0; }
   .formats label { padding-inline: 10px; }
   .formats small { display: none; }
+  .looks { justify-content: space-between; flex-wrap: nowrap; gap: 0; margin-top: -6px; }
+  .borders { position: relative; gap: 6px; padding-left: 4px; white-space: nowrap; }
+  .borders .short { display: inline; }
+  .borders .long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .themes label { width: 44px; justify-content: center; }
+  .themes label:has(:checked) svg { box-shadow: 0 0 0 2px var(--dusk), 0 0 0 4px var(--lamp); }
+  .themes span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .close { display: block; min-height: 44px; padding: 0 6px; color: var(--star); }
   .controls { gap: 12px; }
   .play-bar { display: block; position: fixed; z-index: 10; inset: auto 0 0; padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--night) 35%); }

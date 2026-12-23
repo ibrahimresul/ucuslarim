@@ -6,6 +6,7 @@ import { SharedPanel } from './components/SharedPanel'
 import { Stage } from './components/Stage'
 import type { Format } from './lib/formats'
 import { flightKm, formatKm, loadFlights, makeFlight, MAX_FLIGHTS, saveFlights, YEAR, type Flight } from './lib/flights'
+import { loadLook, saveLook, type Look } from './lib/look'
 import { decodeRoute, type SharedRoute } from './lib/share'
 import { createScene } from './lib/timeline'
 import { useAssets } from './useAssets'
@@ -31,10 +32,15 @@ export function App() {
 
   const flights = shared?.flights ?? own
   const [format, setFormat] = useState<Format>(shared?.format ?? '9:16')
+  // Bağlantıyla gelen görünüm, izleyenin kendi seçimini değiştirmez.
+  const [ownLook, setOwnLook] = useState<Look>(loadLook)
+  useEffect(() => saveLook(ownLook), [ownLook])
+  const look = shared?.look ?? ownLook
+  const setLook = (next: Look) => (shared ? setShared({ ...shared, look: next }) : setOwnLook(next))
   // Bağlantıyı açan doğrudan izlemeye başlar.
   const [playing, setPlaying] = useState(shared !== null && !calm())
   const [open, setOpen] = useState(shared !== null)
-  const scene = useMemo(() => createScene(flights), [flights])
+  const scene = useMemo(() => createScene(flights, shared?.today), [flights, shared?.today])
 
   /** Liste değişince oynatma durur, önizleme yeni özeti gösterir. */
   const edit = (update: (fs: Flight[]) => Flight[]) => {
@@ -107,7 +113,7 @@ export function App() {
             flights={flights}
             hasOwn={own.length > 0}
             onOwn={leaveShared}
-            onAdopt={() => { setOwn(shared.flights); setOriginChoice(undefined); leaveShared() }}
+            onAdopt={() => { setOwn(shared.flights); setOwnLook(shared.look); setOriginChoice(undefined); leaveShared() }}
           />
         ) : (
           <>
@@ -137,10 +143,10 @@ export function App() {
           </>
         )}
         <footer className="credits">
-          Uçuşların yalnızca bu cihazda saklanır. Km, havalimanları arasındaki en kısa mesafedir. Veriler: OurAirports, Natural Earth.
+          Uçuşların yalnızca bu cihazda saklanır. Km, havalimanları arasındaki en kısa mesafedir. Veriler: OurAirports, Natural Earth. Uydu görüntüsü: NASA Earth Observatory.
         </footer>
       </main>
-      <Stage scene={scene} fromLink={shared !== null} flights={flights} assets={assets} format={format} onFormat={setFormat} playing={playing} onPlaying={setPlaying} open={open} onClose={close} />
+      <Stage scene={scene} fromLink={shared !== null} flights={flights} assets={assets} format={format} onFormat={setFormat} look={look} onLook={setLook} playing={playing} onPlaying={setPlaying} open={open} onClose={close} />
       {flights.length > 0 && !open && (
         <div className="play-bar">
           <button type="button" className="play" onClick={openStage}>Oynat</button>

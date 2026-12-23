@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { makeFlight, MAX_FLIGHTS } from './flights'
+import { zoomLimit } from './surface'
 import { cameraAt, createScene, kmAt, MAX_DURATION } from './timeline'
 
 const scene = (...pairs: string[]) => createScene(pairs.map((p) => makeFlight(p.slice(0, 3), p.slice(3))))
@@ -53,5 +54,17 @@ describe('kamera ve sayaç', () => {
     const before = cameraAt(s, 12.34)
     cameraAt(s, 3)
     expect(cameraAt(s, 12.34)).toEqual(before)
+  })
+})
+
+describe('uydu yakınlık sınırı', () => {
+  it('hiçbir anda aşılmaz; uzak görünümleri değiştirmez', () => {
+    const s = scene('ISTESB', 'ESBADB', 'ISTJFK', 'JFKNRT')
+    for (const limit of [zoomLimit(8192), zoomLimit(4096)]) for (let t = 0; t <= s.duration; t += 1 / 30) {
+      const free = cameraAt(s, t), held = cameraAt(s, t, limit)
+      expect(held.zoom).toBeLessThan(limit)
+      expect([held.lon, held.lat]).toEqual([free.lon, free.lat])
+      if (free.zoom < limit - 0.7) expect(held.zoom).toBeCloseTo(free.zoom, 2)
+    }
   })
 })
