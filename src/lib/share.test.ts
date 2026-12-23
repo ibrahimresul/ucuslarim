@@ -36,16 +36,21 @@ describe('URL kodlama', () => {
   })
   it('temayı ve sınır seçimini taşır; varsayılanı yazmaz', () => {
     expect(encodeRoute(route.slice(1, 2), '9:16', DEFAULT_LOOK)).toBe('#v1=LHR-IST')
-    expect(encodeRoute(route.slice(1, 2), '1:1', { theme: 'uydu', borders: true })).toBe('#v1=LHR-IST&b=1x1&t=uydu&s=1')
-    for (const theme of THEME_KEYS) for (const borders of [false, true]) {
-      const back = decodeRoute(encodeRoute(route, '16:9', { theme, borders }))!
-      expect(back.look).toEqual({ theme, borders })
+    expect(encodeRoute(route.slice(1, 2), '1:1', { theme: 'uydu', borders: true, flags: true })).toBe('#v1=LHR-IST&b=1x1&t=uydu&s=1')
+    for (const theme of THEME_KEYS) for (const borders of [false, true]) for (const flags of [false, true]) {
+      const back = decodeRoute(encodeRoute(route, '16:9', { theme, borders, flags }))!
+      expect(back.look).toEqual({ theme, borders, flags })
       expect(back.format).toBe('16:9')
     }
   })
+  it('bayrak seçimini yalnızca kapalıyken yazar', () => {
+    expect(encodeRoute(route.slice(1, 2), '9:16', { ...DEFAULT_LOOK, flags: false })).toBe('#v1=LHR-IST&f=0')
+    expect(decodeRoute('#v1=LHR-IST&f=0')!.look.flags).toBe(false)
+    for (const f of ['', '&f=', '&f=1', '&f=x']) expect(decodeRoute(`#v1=LHR-IST${f}`)!.look.flags).toBe(true)
+  })
   it('önceden kopyalanmış bağlantılar eskisi gibi açılır', () => {
     const old = decodeRoute('#v1=IST-LHR.0314~LHR-IST~ADB-MUC.1201&b=1x1')!
-    expect(old.look).toEqual({ theme: 'gece', borders: false })
+    expect(old.look).toEqual({ theme: 'gece', borders: false, flags: true })
     expect(old.format).toBe('1:1')
     expect(plain('#v1=IST-LHR.0314~LHR-IST~ADB-MUC.1201&b=1x1')).toEqual(route)
   })
@@ -64,7 +69,7 @@ describe('URL kodlama', () => {
   })
   it('tanımadığı temada varsayılana döner', () => {
     expect(decodeRoute('#v1=IST-LHR&t=__proto__')!.look).toEqual(DEFAULT_LOOK)
-    expect(decodeRoute('#v1=IST-LHR&t=uydu.')!.look).toEqual({ theme: 'uydu', borders: false })
+    expect(decodeRoute('#v1=IST-LHR&t=uydu.')!.look).toEqual({ theme: 'uydu', borders: false, flags: true })
   })
   it('geçersiz parçaları ayıklar, çökmez', () => {
     expect(plain('#v1=IST-ZZZ~IST-IST~saçma~ESB-ADB.0230')).toEqual([{ from: 'ESB', to: 'ADB' }])

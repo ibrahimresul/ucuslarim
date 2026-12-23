@@ -120,6 +120,7 @@ export function App() {
             <Composer
               origin={origin}
               full={full}
+              flags={look.flags}
               lastFlight={originChoice === undefined ? last : undefined}
               canCancelFresh={originChoice !== undefined && own.length > 0}
               onPick={(iata) => (origin ? addFlight(origin, iata) : setOriginChoice(iata))}
@@ -143,7 +144,7 @@ export function App() {
           </>
         )}
         <footer className="credits">
-          Uçuşların yalnızca bu cihazda saklanır. Km, havalimanları arasındaki en kısa mesafedir. Veriler: OurAirports, Natural Earth. Uydu görüntüsü: NASA Earth Observatory.
+          Uçuşların yalnızca bu cihazda saklanır. Km, havalimanları arasındaki en kısa mesafedir. Veriler: OurAirports, Natural Earth, flag-icons. Uydu görüntüsü: NASA Earth Observatory.
         </footer>
       </main>
       <Stage scene={scene} fromLink={shared !== null} flights={flights} assets={assets} format={format} onFormat={setFormat} look={look} onLook={setLook} playing={playing} onPlaying={setPlaying} open={open} onClose={close} />

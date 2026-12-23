@@ -5,6 +5,7 @@ import {
   cameraAt, clamp, kmAt, lerp, planeProgress, segmentAt, smooth,
   type Camera, type Leg, type LonLat, type Scene,
 } from './timeline'
+import { flagImage } from './flags'
 import { addLines, addRings, toShape, type Shape, type View } from './fastglobe'
 import { DEFAULT_LOOK, type Look } from './look'
 import { clearingsAt } from './clearings'
@@ -140,7 +141,7 @@ export function render(ctx: Ctx, scene: Scene, world: World | null, t: number, w
       drawLines(ctx, detailFor(world, radius / L.m).borders.filter(facing(cam, visible)), view, T.borders, HAIRLINE * L.m)
     }
   }
-  drawRoutes(ctx, T, projection, scene, t, L.m, L)
+  drawRoutes(ctx, T, projection, scene, t, L.m, L, look.flags)
   drawText(ctx, T, scene, t, L, w, h)
   ctx.restore()
 }
@@ -287,6 +288,10 @@ function drawLights(ctx: Ctx, rgb: string, cam: Camera, R: number, cx: number, c
   ctx.globalAlpha = 1
 }
 
+/** İki kutu arasındaki boşluk; üst üste biniyorlarsa eksi. */
+const clearance = (a: Rect, b: Rect) =>
+  Math.max(b.x - a.x - a.w, a.x - b.x - b.w, b.y - a.y - a.h, a.y - b.y - b.h)
+
 /** Sayaç ve şehir adının bulunduğu yerler; buraya harita yazısı konmaz. */
 const reserved = (L: Layout): Rect[] => [
   { x: 0, y: L.km - 0.09 * L.m, w: L.pad + 0.44 * L.m, h: 0.12 * L.m },
@@ -299,7 +304,7 @@ function arc(leg: Leg, s0: number, s1: number): GeoJSON.LineString {
   return { type: 'LineString', coordinates: Array.from({ length: n + 1 }, (_, i) => leg.path(lerp(s0, s1, i / n))) }
 }
 
-function drawRoutes(ctx: Ctx, T: Theme, projection: GeoProjection, scene: Scene, t: number, m: number, L: Layout | null) {
+function drawRoutes(ctx: Ctx, T: Theme, projection: GeoProjection, scene: Scene, t: number, m: number, L: Layout | null, flags = false) {
   const at = segmentAt(scene, t)
   if (!at) return
   const { seg, p } = at
@@ -341,7 +346,7 @@ function drawRoutes(ctx: Ctx, T: Theme, projection: GeoProjection, scene: Scene,
     }
   }
 
-  drawStops(ctx, T, projection, scene, seg.leg, flying ? s : done > seg.leg ? 1 : 0, seg.kind, p, m, L)
+  drawStops(ctx, T, projection, scene, seg.leg, flying ? s : done > seg.leg ? 1 : 0, seg.kind, p, m, L, flags)
   drawPlane(ctx, T, projection, scene, t, m)
 }
 
@@ -353,11 +358,11 @@ function project(projection: GeoProjection, c: LonLat): [number, number] | null 
   return out
 }
 
-function drawStops(ctx: Ctx, T: Theme, projection: GeoProjection, scene: Scene, current: number, s: number, kind: string, p: number, m: number, L: Layout | null) {
+function drawStops(ctx: Ctx, T: Theme, projection: GeoProjection, scene: Scene, current: number, s: number, kind: string, p: number, m: number, L: Layout | null, flags: boolean) {
   const leg = scene.legs[current]!
   // Öncelik sırası: şimdiki uçuşun uçları önce, sonra en yeniden en eskiye.
-  const seen = new Map<string, { iata: string; at: LonLat }>()
-  const add = (a: Leg['from']) => { if (!seen.has(a.iata)) seen.set(a.iata, { iata: a.iata, at: [a.lon, a.lat] }) }
+  const seen = new Map<string, { iata: string; cc: string; at: LonLat }>()
+  const add = (a: Leg['from']) => { if (!seen.has(a.iata)) seen.set(a.iata, { iata: a.iata, cc: a.cc, at: [a.lon, a.lat] }) }
   add(leg.to)
   add(leg.from)
   for (let i = current - 1; i >= 0; i--) { add(scene.legs[i]!.to); add(scene.legs[i]!.from) }
@@ -368,7 +373,8 @@ function drawStops(ctx: Ctx, T: Theme, projection: GeoProjection, scene: Scene, 
   ctx.textAlign = 'left'
   // Sayaç ve şehir adının bulunduğu yerlere etiket yazılmaz.
   const boxes: Rect[] = !L || kind === 'outro' ? [] : reserved(L)
-  const labels: { iata: string; x: number; y: number; alpha: number }[] = []
+  const labels: { iata: string; cc: string; x: number; y: number; w: number; alpha: number }[] = []
+  const dots: Rect[] = []
   for (const stop of seen.values()) {
     const xy = project(projection, stop.at)
     if (!xy) continue
@@ -390,12 +396,13 @@ function drawStops(ctx: Ctx, T: Theme, projection: GeoProjection, scene: Scene, 
     ctx.fillStyle = T.stop.dot
     ctx.beginPath(); ctx.arc(x, y, 0.0058 * m, 0, 7); ctx.fill()
 
+    dots.push({ x: x - 0.007 * m, y: y - 0.007 * m, w: 0.014 * m, h: 0.014 * m })
     if (!L) continue // küçük amblemde yazı okunmaz
     const tw = ctx.measureText(stop.iata).width
     const box = { x: x + (kind !== 'outro' && (stop.iata === leg.to.iata || stop.iata === leg.from.iata) ? 0.036 : 0.018) * m, y: y - size * 1.1, w: tw, h: size }
     if (boxes.some((b) => box.x < b.x + b.w && b.x < box.x + box.w && box.y < b.y + b.h && b.y < box.y + box.h)) continue
     boxes.push(box)
-    labels.push({ iata: stop.iata, x: box.x, y: y - size * 0.3, alpha: visited ? 1 : 0.7 })
+    labels.push({ iata: stop.iata, cc: stop.cc, x: box.x, y: y - size * 0.3, w: tw, alpha: visited ? 1 : 0.7 })
   }
   ctx.lineWidth = 0.007 * m
   ctx.strokeStyle = T.stop.edge
@@ -404,6 +411,19 @@ function drawStops(ctx: Ctx, T: Theme, projection: GeoProjection, scene: Scene, 
     ctx.globalAlpha = l.alpha
     ctx.strokeText(l.iata, l.x, l.y)
     ctx.fillText(l.iata, l.x, l.y)
+  }
+  // Bayraklar etiketlerin yerini değiştirmez: kodun yanında boş yer varsa çizilir, bir şeye yaklaşırken sönerek kaybolur.
+  if (flags) for (const l of labels) {
+    const fw = 0.031 * m, fh = fw * 0.75
+    const spot = { x: l.x + l.w + 0.008 * m, y: l.y - size * 0.35 - fh / 2, w: fw, h: fh }
+    const free = Math.min(Infinity, ...boxes.filter((b) => b.x !== l.x || b.w !== l.w).map((b) => clearance(spot, b)), ...dots.map((d) => clearance(spot, d)))
+    const alpha = l.alpha * smooth(free / (0.012 * m))
+    const flag = flagImage(l.cc, fw)
+    if (!flag || alpha <= 0) continue
+    ctx.globalAlpha = alpha
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(flag, spot.x, spot.y, fw, fh)
+    boxes.push(spot)
   }
   ctx.globalAlpha = 1
 }

@@ -1,11 +1,13 @@
 import { useId, useRef, useState } from 'react'
 import { getAirport } from '../lib/airports'
+import { Flag } from './Flag'
 import { MAX_FLIGHTS, type Flight } from '../lib/flights'
 import { searchAirports } from '../lib/search'
 
 interface Props {
   origin: string | null
   full: boolean
+  flags: boolean
   lastFlight: Flight | undefined
   canCancelFresh: boolean
   onPick: (iata: string) => void
@@ -14,7 +16,7 @@ interface Props {
   onReturn: (f: Flight) => void
 }
 
-export function Composer({ origin, full, lastFlight, canCancelFresh, onPick, onFresh, onCancelFresh, onReturn }: Props) {
+export function Composer({ origin, full, flags, lastFlight, canCancelFresh, onPick, onFresh, onCancelFresh, onReturn }: Props) {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
@@ -86,7 +88,7 @@ export function Composer({ origin, full, lastFlight, canCancelFresh, onPick, onF
               >
                 <span className="code">{a.iata}</span>
                 <span className="place">
-                  <b>{a.city}</b>
+                  <b>{flags && <Flag cc={a.cc} />}{a.city}</b>
                   <small>{a.iata === origin ? 'Zaten kalkış noktan' : `${a.name}, ${a.country}`}</small>
                 </span>
               </li>

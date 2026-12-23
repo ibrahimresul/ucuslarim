@@ -1,5 +1,6 @@
 import { FORMATS, type Format } from './formats'
 import { YEAR } from './flights'
+import { prepareFlags } from './flags'
 import type { Look } from './look'
 import { prepareSurface, SurfaceError, surfaceReady } from './surface'
 import { render } from './render'
@@ -35,7 +36,7 @@ export class UnsupportedError extends Error {}
 export async function exportVideo(o: ExportOptions): Promise<ExportResult> {
   const lock = await keepAwake()
   try {
-    await prepareSurface(o.look.theme)
+    await Promise.all([prepareSurface(o.look.theme), o.look.flags && prepareFlags(o.scene.countries)])
     o.signal.throwIfAborted()
     if (await canUseWebCodecs(o.format)) {
       o.onMethod('webcodecs')

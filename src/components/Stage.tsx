@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { download, exportVideo, UnsupportedError, type ExportResult, type Method } from '../lib/export'
+import { FlagError, flagsReady, prepareFlags } from '../lib/flags'
 import { FORMAT_KEYS, FORMATS, type Format } from '../lib/formats'
 import type { Look } from '../lib/look'
 import { render } from '../lib/render'
@@ -58,6 +59,19 @@ function useSurface(theme: Look['theme']) {
   return { ready, done: state.done, error: ready || state.theme !== theme ? null : state.error, retry: () => setAttempt((n) => n + 1) }
 }
 
+/** Rotadaki ülkelerin bayrakları. İnemezse önizleme bayraksız sürer; video hazırlanırken yeniden denenir. */
+function useFlags(codes: string[], on: boolean) {
+  const [settled, setSettled] = useState<string[] | null>(null)
+  useEffect(() => {
+    if (!on || flagsReady(codes)) return
+    let alive = true
+    const done = () => { if (alive) setSettled(codes) }
+    prepareFlags(codes).then(done, done)
+    return () => { alive = false }
+  }, [codes, on])
+  return !on || settled === codes || flagsReady(codes)
+}
+
 export function Stage({ scene, fromLink, flights, assets, format, onFormat, look, onLook, playing, onPlaying, open, onClose }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -73,7 +87,8 @@ export function Stage({ scene, fromLink, flights, assets, format, onFormat, look
   const empty = scene.duration === 0
   const { world, fontReady, mapError, retry } = assets
   const surface = useSurface(look.theme)
-  const loaded = fontReady && (world !== null || mapError) && surface.ready
+  const flagsLoaded = useFlags(scene.countries, look.flags)
+  const loaded = fontReady && (world !== null || mapError) && surface.ready && flagsLoaded
   const [sharable] = useState(canShareVideo)
   const [link, setLink] = useState<{ state: 'copied' | 'failed'; url: string } | null>(null)
 
@@ -108,7 +123,7 @@ export function Stage({ scene, fromLink, flights, assets, format, onFormat, look
   autoplay.current = playing && fromLink
   useEffect(() => { now.current = autoplay.current ? 0 : scene.duration }, [scene])
   useEffect(() => setLink(null), [scene, format, look])
-  useEffect(() => { draw.current() }, [scene, world, fontReady, size, spec, exporting, look, surface.ready])
+  useEffect(() => { draw.current() }, [scene, world, fontReady, size, spec, exporting, look, surface.ready, flagsLoaded])
 
   useEffect(() => {
     if (!playing || !loaded) return
@@ -163,7 +178,7 @@ export function Stage({ scene, fromLink, flights, assets, format, onFormat, look
       if (controller.signal.aborted) setJob({ state: 'idle' })
       else {
         console.error(err)
-        setJob({ state: 'failed', message: err instanceof UnsupportedError ? `${err.message} Güncel Chrome, Edge veya Safari ile dene.` : err instanceof SurfaceError ? err.message : 'Video oluşturulamadı. Diğer sekmeleri kapatıp yeniden dene.' })
+        setJob({ state: 'failed', message: err instanceof UnsupportedError ? `${err.message} Güncel Chrome, Edge veya Safari ile dene.` : err instanceof SurfaceError || err instanceof FlagError ? err.message : 'Video oluşturulamadı. Diğer sekmeleri kapatıp yeniden dene.' })
       }
     } finally {
       abort.current = null
@@ -211,6 +226,10 @@ export function Stage({ scene, fromLink, flights, assets, format, onFormat, look
             )
           })}
         </div>
+        <label className="borders">
+          <input type="checkbox" checked={look.flags} disabled={exporting} onChange={(e) => onLook({ ...look, flags: e.target.checked })} />
+          <span className="long">Ülke bayrakları</span><span className="short" aria-hidden="true">Bayraklar</span>
+        </label>
         {usesPhoto(look.theme) && (
           <label className="borders">
             <input type="checkbox" checked={look.borders} disabled={exporting} onChange={(e) => onLook({ ...look, borders: e.target.checked })} />

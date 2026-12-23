@@ -2,8 +2,8 @@ import { FORMAT_KEYS, type Format } from './formats'
 import { DEFAULT_LOOK, toLook, type Look } from './look'
 import { sanitizeFlights, YEAR, type Flight } from './flights'
 
-// #v1=IST-LHR.0314~LHR-IST&b=1x1&t=uydu&s=1
-// Varsayılan değerler yazılmaz; b, t ve s olmayan eski bağlantılar bu yüzden eskisi gibi açılır.
+// #v1=IST-LHR.0314~LHR-IST&b=1x1&t=uydu&s=1&f=0
+// Varsayılan değerler yazılmaz; b, t, s ve f olmayan eski bağlantılar bu yüzden eskisi gibi açılır.
 // Bir ara kullanılan g=duz (düz harita) ayarı yok sayılır; o bağlantılar küreyle açılır.
 // Başındaki sürüm, biçim ileride değişirse eski bağlantıların açılmaya devam etmesi için.
 const PREFIX = 'v1='
@@ -18,6 +18,7 @@ export function encodeRoute(flights: Pick<Flight, 'from' | 'to' | 'date'>[], for
     format !== '9:16' && `&b=${format.replace(':', 'x')}`,
     look.theme !== DEFAULT_LOOK.theme && `&t=${look.theme}`,
     look.borders && '&s=1',
+    !look.flags && '&f=0',
   ]
   return `#${PREFIX}${route}${params.filter(Boolean).join('')}`
 }
@@ -42,7 +43,7 @@ export function decodeRoute(hash: string): SharedRoute | null {
   })
   const param = (name: string) => /^\w+/.exec(params.find((p) => p.startsWith(`${name}=`))?.slice(name.length + 1) ?? '')?.[0].toLowerCase()
   const wanted = param('b')?.replace('x', ':')
-  return { flights: sanitizeFlights(flights), format: FORMAT_KEYS.find((f) => f === wanted) ?? '9:16', look: toLook(param('t'), param('s')) }
+  return { flights: sanitizeFlights(flights), format: FORMAT_KEYS.find((f) => f === wanted) ?? '9:16', look: toLook(param('t'), param('s'), param('f')) }
 }
 
 export const shareUrl = (flights: Flight[], format: Format, look: Look): string =>

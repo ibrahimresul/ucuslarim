@@ -16,6 +16,7 @@
     "@dnd-kit/utilities": "^3.2.2",
     "@fontsource-variable/overpass": "^5.3.1",
     "d3-geo": "^3.1.2",
+    "flag-icons": "^7.9.0",
     "mediabunny": "^1.66.8",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
