@@ -92,7 +92,6 @@ export const THEMES = {
   },
   uydu: { ...photo, label: 'Uydu', swatch: ['#12376b', '#5f7d3f', '#ffd84a'] },
   bulutlu: { ...photo, label: 'Bulutlu', swatch: ['#2b5f94', '#eef3f8', '#ffd84a'] },
-  gunduz: { ...photo, label: 'Gündüz-Gece', swatch: ['#e08a45', '#0b1024', '#ffd84a'] },
 } satisfies Record<string, Theme>
 
 export type ThemeKey = keyof typeof THEMES

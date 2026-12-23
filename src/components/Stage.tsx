@@ -174,7 +174,7 @@ export function Stage({ scene, fromLink, flights, assets, format, onFormat, look
     if ((await shareVideo(result.blob, result.filename)) === 'unsupported') download(result)
   }
   const copyLink = async () => {
-    const url = shareUrl(flights, format, look, scene.today)
+    const url = shareUrl(flights, format, look)
     setLink({ state: (await copyText(url)) ? 'copied' : 'failed', url })
   }
   // Liste, biçim ya da görünüm değiştiyse eldeki dosya artık ekrandaki videonun dosyası değildir.

@@ -40,7 +40,7 @@ export function App() {
   // Bağlantıyı açan doğrudan izlemeye başlar.
   const [playing, setPlaying] = useState(shared !== null && !calm())
   const [open, setOpen] = useState(shared !== null)
-  const scene = useMemo(() => createScene(flights, shared?.today), [flights, shared?.today])
+  const scene = useMemo(() => createScene(flights), [flights])
 
   /** Liste değişince oynatma durur, önizleme yeni özeti gösterir. */
   const edit = (update: (fs: Flight[]) => Flight[]) => {

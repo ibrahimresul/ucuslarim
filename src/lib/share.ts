@@ -4,14 +4,13 @@ import { sanitizeFlights, YEAR, type Flight } from './flights'
 
 // #v1=IST-LHR.0314~LHR-IST&b=1x1&t=uydu&s=1
 // Varsayılan değerler yazılmaz; b, t ve s olmayan eski bağlantılar bu yüzden eskisi gibi açılır.
-// d=20261223 yalnızca Gündüz-Gece'de, tarihsiz uçuş varsa yazılır: gölge başka gün açılınca da aynı yerde durur.
 // Bir ara kullanılan g=duz (düz harita) ayarı yok sayılır; o bağlantılar küreyle açılır.
 // Başındaki sürüm, biçim ileride değişirse eski bağlantıların açılmaya devam etmesi için.
 const PREFIX = 'v1='
 
-export interface SharedRoute { flights: Flight[]; format: Format; look: Look; today?: string }
+export interface SharedRoute { flights: Flight[]; format: Format; look: Look }
 
-export function encodeRoute(flights: Pick<Flight, 'from' | 'to' | 'date'>[], format: Format, look: Look = DEFAULT_LOOK, today?: string): string {
+export function encodeRoute(flights: Pick<Flight, 'from' | 'to' | 'date'>[], format: Format, look: Look = DEFAULT_LOOK): string {
   const route = flights
     .map((f) => `${f.from}-${f.to}${f.date ? `.${f.date.slice(5).replace('-', '')}` : ''}`)
     .join('~')
@@ -19,7 +18,6 @@ export function encodeRoute(flights: Pick<Flight, 'from' | 'to' | 'date'>[], for
     format !== '9:16' && `&b=${format.replace(':', 'x')}`,
     look.theme !== DEFAULT_LOOK.theme && `&t=${look.theme}`,
     look.borders && '&s=1',
-    today && look.theme === 'gunduz' && flights.some((f) => !f.date) && `&d=${today.replaceAll('-', '')}`,
   ]
   return `#${PREFIX}${route}${params.filter(Boolean).join('')}`
 }
@@ -44,13 +42,11 @@ export function decodeRoute(hash: string): SharedRoute | null {
   })
   const param = (name: string) => /^\w+/.exec(params.find((p) => p.startsWith(`${name}=`))?.slice(name.length + 1) ?? '')?.[0].toLowerCase()
   const wanted = param('b')?.replace('x', ':')
-  const day = param('d')?.replace(/^(\d{4})(\d\d)(\d\d)$/, '$1-$2-$3') ?? ''
-  const today = /^\d{4}-\d\d-\d\d$/.test(day) && !Number.isNaN(Date.parse(day)) ? day : undefined
-  return { flights: sanitizeFlights(flights), format: FORMAT_KEYS.find((f) => f === wanted) ?? '9:16', look: toLook(param('t'), param('s')), ...(today && { today }) }
+  return { flights: sanitizeFlights(flights), format: FORMAT_KEYS.find((f) => f === wanted) ?? '9:16', look: toLook(param('t'), param('s')) }
 }
 
-export const shareUrl = (flights: Flight[], format: Format, look: Look, today: string): string =>
-  `${location.origin}${location.pathname}${encodeRoute(flights, format, look, today)}`
+export const shareUrl = (flights: Flight[], format: Format, look: Look): string =>
+  `${location.origin}${location.pathname}${encodeRoute(flights, format, look)}`
 
 export async function copyText(text: string): Promise<boolean> {
   try {

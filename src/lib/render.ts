@@ -8,8 +8,7 @@ import {
 import { addLines, addRings, toShape, type Shape, type View } from './fastglobe'
 import { DEFAULT_LOOK, type Look } from './look'
 import { clearingsAt } from './clearings'
-import { sunOver } from './sun'
-import { drawSurface, surfaceLimit, type Sky } from './surface'
+import { drawSurface, surfaceLimit } from './surface'
 import { THEMES, type Drawn, type Stroke, type Theme } from './themes'
 import type { Piece, World } from './world'
 
@@ -113,7 +112,7 @@ function sprite(rgb: string, halo: number): HTMLCanvasElement {
 export function render(ctx: Ctx, scene: Scene, world: World | null, t: number, w: number, h: number, look: Look = DEFAULT_LOOK): void {
   const T: Theme = THEMES[look.theme]
   const L = layout(w, h)
-  const cam = cameraAt(scene, t, T.drawn ? undefined : surfaceLimit(look.theme))
+  const cam = cameraAt(scene, t, T.drawn ? undefined : surfaceLimit())
   const radius = L.m * Math.exp(lerp(cam.zoom, Math.log(L.outroRadius), cam.outro))
   const cx = lerp(L.globe[0], L.outroGlobe[0], cam.outro)
   const cy = lerp(L.globe[1], L.outroGlobe[1], cam.outro)
@@ -130,9 +129,7 @@ export function render(ctx: Ctx, scene: Scene, world: World | null, t: number, w
 
   if (T.drawn) drawGlobe(ctx, T.drawn, world, cam, visible, radius, cx, cy, L.m, w, h)
   else {
-    const sky: Sky | undefined =
-      look.theme === 'bulutlu' ? { clouds: { drift: CLOUD_DRIFT * t, clearings: clearingsAt(scene, t) } }
-      : look.theme === 'gunduz' ? { sun: sunOver(scene, t) } : undefined
+    const sky = look.theme === 'bulutlu' ? { drift: CLOUD_DRIFT * t, clearings: clearingsAt(scene, t) } : undefined
     if (!drawSurface(ctx, { lon: cam.lon, lat: cam.lat, radius, cx, cy }, w, h, L.m, sky)) {
       // Fotoğraf inene kadar boş, koyu bir küre
       ctx.fillStyle = T.swatch[0]

@@ -16,8 +16,6 @@ export interface Leg {
   from: Airport
   to: Airport
   date?: string
-  /** Güneşin hesaplandığı gün: uçuş tarihi, yoksa bugün. */
-  day: string
   km: number
   /** Bu uçuştan önce tamamlanan toplam km. */
   kmBefore: number
@@ -31,8 +29,6 @@ type Kind = 'intro' | 'jump' | 'fly' | 'hold' | 'outro'
 export interface Segment { kind: Kind; leg: number; start: number; end: number }
 
 export interface Scene {
-  /** Tarihi olmayan uçuşların günü, YYYY-AA-GG. */
-  today: string
   legs: Leg[]
   segments: Segment[]
   duration: number
@@ -73,12 +69,7 @@ const flySeconds = (km: number) => clamp(1.5 + km / 3200, 1.6, 4.6)
 const HOLD = 1.2
 const jumpSeconds = (km: number) => clamp(0.9 + km / 8000, 0.9, 1.8)
 
-const localToday = () => {
-  const d = new Date()
-  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-')
-}
-
-export function createScene(flights: Flight[], today = localToday()): Scene {
+export function createScene(flights: Flight[]): Scene {
   const legs: Leg[] = []
   let km = 0
   for (const f of flights) {
@@ -88,7 +79,7 @@ export function createScene(flights: Flight[], today = localToday()): Scene {
     const d = distanceKm(from, to)
     const cruise = cruiseZoom(d)
     legs.push({
-      from, to, date: f.date, day: f.date ?? today, km: d, kmBefore: km, cruise,
+      from, to, date: f.date, km: d, kmBefore: km, cruise,
       path: geoInterpolate([from.lon, from.lat], [to.lon, to.lat]),
       startZoom: airportZoom(cruise), endZoom: airportZoom(cruise),
     })
@@ -125,7 +116,7 @@ export function createScene(flights: Flight[], today = localToday()): Scene {
 
   const used = new Map(legs.flatMap((l) => [l.from, l.to]).map((a) => [a.iata, a]))
   return {
-    today, legs, segments, duration: Math.min(t, MAX_DURATION),
+    legs, segments, duration: Math.min(t, MAX_DURATION),
     totals: { flights: legs.length, km, airports: used.size, countries: new Set([...used.values()].map((a) => a.cc)).size },
     center: centerOf(legs),
   }

@@ -1,20 +1,14 @@
 // Küreyi uydu fotoğrafıyla kaplar. Her piksel için d3.geoOrthographic'in tersi alınır; böylece 2D çizilen rotalar ve sınırlar fotoğrafın tam üstüne düşer.
 import type { Clearing } from './clearings'
 import type { ThemeKey } from './themes'
-import type { LonLat } from './timeline'
 
 export interface Shot { lon: number; lat: number; radius: number; cx: number; cy: number }
-/** Temaya göre fotoğrafın üzerine eklenenler. */
-export interface Sky {
-  /** drift: bulutların doğuya kaydığı açı (derece) */
-  clouds?: { drift: number; clearings: Clearing[] }
-  /** Güneşin tepede olduğu nokta; verilirse karanlık yarıda şehir ışıkları görünür. */
-  sun?: LonLat
-}
+/** drift: bulutların doğuya kaydığı açı (derece) */
+export interface Sky { drift: number; clearings: Clearing[] }
 
 const SIZES = [8192, 4096] as const
 type Size = (typeof SIZES)[number]
-type Layer = 'uydu' | 'bulut' | 'isik'
+type Layer = 'uydu' | 'bulut'
 const FILES: Record<Layer, Record<Size, () => Promise<{ default: string }>>> = {
   uydu: {
     8192: () => import('../assets/uydu-8192.webp?url'),
@@ -24,14 +18,10 @@ const FILES: Record<Layer, Record<Size, () => Promise<{ default: string }>>> = {
     8192: () => import('../assets/bulut-8192.webp?url'),
     4096: () => import('../assets/bulut-4096.webp?url'),
   },
-  isik: {
-    8192: () => import('../assets/isik-8192.webp?url'),
-    4096: () => import('../assets/isik-4096.webp?url'),
-  },
 }
 /** Her katmanın shader'daki doku birimi. */
-const UNITS: Record<Layer, number> = { uydu: 0, bulut: 1, isik: 2 }
-const LAYERS: Record<ThemeKey, Layer[]> = { gece: [], uydu: ['uydu'], bulutlu: ['uydu', 'bulut'], gunduz: ['uydu', 'isik'] }
+const UNITS: Record<Layer, number> = { uydu: 0, bulut: 1 }
+const LAYERS: Record<ThemeKey, Layer[]> = { gece: [], uydu: ['uydu'], bulutlu: ['uydu', 'bulut'] }
 
 /** Fotoğrafın bir pikseli, 1080p karede en çok bu kadar büyütülür; ötesi bulanık görünür. */
 export const MAGNIFY = 1.75
@@ -59,9 +49,6 @@ uniform sampler2D cloudMap;
 uniform float drift;    // bulutların kayması, tam tura oranla
 uniform vec4 clear[3];  // açıklık: yön (birim vektör) ve güç
 uniform vec2 clearSize; // açıklığın iç ve dış yarıçapı, radyan
-uniform bool sunlit;
-uniform sampler2D nightMap;
-uniform vec3 sun;       // güneşin yönü (birim vektör)
 out vec4 color;
 
 const float PI = 3.141592653589793;
@@ -139,25 +126,6 @@ vec3 withClouds(vec3 ground, vec2 q) {
   return mix(ground, vec3(0.86, 0.90, 0.95) + 0.13 * c, 0.80 * c);
 }
 
-// Black Marble tek kanallıdır: karanlık yerler lacivert ay ışığı, parlak yerler sıcak şehir ışığı olur.
-vec3 night(vec2 uv) {
-  vec2 dx = dFdx(uv), dy = dFdy(uv);
-  dx.x -= floor(dx.x + 0.5);
-  dy.x -= floor(dy.x + 0.5);
-  float l = textureGrad(nightMap, uv, dx, dy).r;
-  vec3 dark = vec3(0.50, 0.64, 1.18) * min(l, 0.24) + vec3(0.004, 0.007, 0.016);
-  float lamp = smoothstep(0.17, 0.95, l);
-  return dark * (1.0 - lamp) + mix(vec3(1.0, 0.62, 0.26), vec3(1.0, 0.93, 0.76), lamp) * pow(lamp, 0.85);
-}
-
-// e: güneşin yüksekliğinin sinüsü
-vec3 withSun(vec3 day, vec2 uv, float e) {
-  day *= 0.50 + 0.50 * smoothstep(-0.02, 0.38, e);
-  float dusk = exp(-pow((e - 0.015) / 0.085, 2.0));
-  day = mix(day, day * vec3(1.30, 0.92, 0.70) + vec3(0.040, 0.018, 0.004), 0.70 * dusk);
-  return mix(night(uv), day, smoothstep(-0.13, 0.10, e)) + vec3(0.050, 0.024, 0.010) * dusk;
-}
-
 vec4 globe(vec2 p) {
   float r = length(p);
   float edge = (1.0 - r) * scale; // kenara uzaklık, piksel
@@ -171,19 +139,13 @@ vec4 globe(vec2 p) {
   vec2 uv = vec2(atan(xy.y, xy.x) / (2.0 * PI) + 0.5, 0.5 - atan(z, length(xy)) / PI);
   vec3 ground = look(uv);
   if (cloudy) ground = withClouds(ground, q);
-  float lit = 1.0; // atmosfer karanlık yarıda soluklaşır
-  if (sunlit) {
-    float e = dot(onEarth(q), sun);
-    ground = withSun(ground, uv, e);
-    lit = 0.22 + 0.78 * smoothstep(-0.22, 0.20, e);
-  }
   // Atmosfer: kenara doğru kalınlaşan mavi pus.
   float rim = 1.0 - depth;
   ground *= 1.0 - 0.32 * pow(rim, 3.0);
-  ground = mix(ground, vec3(0.42, 0.66, 1.0), (0.07 * rim + 0.62 * pow(rim, 5.0)) * lit);
+  ground = mix(ground, vec3(0.42, 0.66, 1.0), 0.07 * rim + 0.62 * pow(rim, 5.0));
   // Dışarıda ince parıltı
   float h = max(0.0, r - 1.0) / air;
-  float glow = 0.75 * exp(-5.5 * h) * smoothstep(1.0, 0.55, h) * lit;
+  float glow = 0.75 * exp(-5.5 * h) * smoothstep(1.0, 0.55, h);
   vec4 sky = vec4(vec3(0.30, 0.56, 1.0) * glow, glow * 0.8);
   return mix(sky, vec4(ground, 1.0), inside);
 }
@@ -220,11 +182,7 @@ const live = () => (engine && !engine.gl.isContextLost() ? engine : null)
 const missing = (theme: ThemeKey) => LAYERS[theme].filter((l) => !live()?.layers[l])
 export const usesPhoto = (theme: ThemeKey) => LAYERS[theme].length > 0
 export const surfaceReady = (theme: ThemeKey) => missing(theme).length === 0
-/** Işık katmanı küçük boyda kaldıysa yakınlaşma ona göre sınırlanır; bulutlar zaten yumuşaktır. */
-export function surfaceLimit(theme: ThemeKey): number | undefined {
-  const { uydu, isik } = engine?.layers ?? {}
-  return uydu && zoomLimit(theme === 'gunduz' && isik ? Math.min(uydu, isik) : uydu)
-}
+export const surfaceLimit = () => (engine?.layers.uydu ? zoomLimit(engine.layers.uydu) : undefined)
 
 function start(): Engine {
   const canvas = document.createElement('canvas')
@@ -248,7 +206,6 @@ function start(): Engine {
   const at = (name: string) => gl.getUniformLocation(program, name)
   gl.uniform1i(at('photo'), UNITS.uydu)
   gl.uniform1i(at('cloudMap'), UNITS.bulut)
-  gl.uniform1i(at('nightMap'), UNITS.isik)
   canvas.addEventListener('webglcontextlost', () => {
     if (engine?.canvas !== canvas) return
     engine = null
@@ -284,8 +241,8 @@ async function loadLayer({ gl, sizes, layers }: Engine, layer: Layer, onProgress
       const image = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
       gl.activeTexture(gl.TEXTURE0 + UNITS[layer])
       gl.bindTexture(gl.TEXTURE_2D, texture)
-      // Bulut ve ışık tek kanallı; belleğin üçte biri yeter.
-      if (layer !== 'uydu') gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, image)
+      // Bulutlar tek kanallı; belleğin üçte biri yeter.
+      if (layer === 'bulut') gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, image)
       else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, image)
       image.close()
       gl.generateMipmap(gl.TEXTURE_2D)
@@ -326,11 +283,6 @@ export function prepareSurface(theme: ThemeKey, onProgress: (p: number) => void 
   return job
 }
 
-function direction([lon, lat]: LonLat): [number, number, number] {
-  const lo = (lon * Math.PI) / 180, la = (lat * Math.PI) / 180
-  return [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)]
-}
-
 /** Dünya'yı ctx'in üzerine basar; doku hazır değilse hiçbir şey çizmez ve false döner. */
 export function drawSurface(ctx: CanvasRenderingContext2D, shot: Shot, w: number, h: number, m: number, sky?: Sky): boolean {
   const size = live()?.layers.uydu
@@ -349,21 +301,18 @@ export function drawSurface(ctx: CanvasRenderingContext2D, shot: Shot, w: number
   gl.uniform1f(at('scale'), shot.radius)
   gl.uniform1f(at('air'), (0.075 * m) / shot.radius)
   gl.uniform4f(at('turn'), Math.cos(lon), Math.sin(lon), Math.cos(lat), Math.sin(lat))
-  const clouds = sky?.clouds, sun = sky?.sun
-  const cloudy = clouds !== undefined && engine.layers.bulut !== undefined
+  const cloudy = sky !== undefined && engine.layers.bulut !== undefined
   gl.uniform1i(at('cloudy'), cloudy ? 1 : 0)
   if (cloudy) {
-    gl.uniform1f(at('drift'), clouds.drift / 360)
+    gl.uniform1f(at('drift'), sky.drift / 360)
     gl.uniform2f(at('clearSize'), (0.055 * m) / shot.radius, (0.24 * m) / shot.radius)
     gl.uniform4fv(at('clear'), [0, 1, 2].flatMap((i) => {
-      const c = clouds.clearings[i]
+      const c = sky.clearings[i]
       if (!c) return [0, 0, 0, 0]
-      return [...direction(c.at), c.power]
+      const lo = (c.at[0] * Math.PI) / 180, la = (c.at[1] * Math.PI) / 180
+      return [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la), c.power]
     }))
   }
-  const sunlit = sun !== undefined && engine.layers.isik !== undefined
-  gl.uniform1i(at('sunlit'), sunlit ? 1 : 0)
-  if (sunlit) gl.uniform3fv(at('sun'), direction(sun))
   gl.drawArrays(gl.TRIANGLES, 0, 3)
   ctx.drawImage(canvas, 0, 0, w, h, 0, 0, w, h)
   return true

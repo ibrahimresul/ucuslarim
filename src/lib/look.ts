@@ -8,7 +8,7 @@ export interface Look {
 export const DEFAULT_LOOK: Look = { theme: 'gece', borders: false }
 
 /** Kaldırılan temalar; onlarla kopyalanmış bağlantılar ve kayıtlı seçimler Uydu ile açılır. */
-const RETIRED = ['atlas', 'vintage', 'minimal']
+const RETIRED = ['atlas', 'vintage', 'minimal', 'gunduz']
 
 /** Tanınmayan değerler (eski ya da bozuk kayıt) varsayılana döner. */
 export const toLook = (theme: unknown, borders: unknown): Look => ({

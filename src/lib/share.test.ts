@@ -59,14 +59,8 @@ describe('URL kodlama', () => {
     expect(decodeRoute('#v1=IST-LHR&g=duz')!.look).toEqual(DEFAULT_LOOK)
     expect(plain('#v1=IST-LHR.0314&g=duz&t=atlas')).toEqual([route[0]])
   })
-  it('Gündüz-Gece, tarihsiz uçuş varsa günü de taşır', () => {
-    const look = { theme: 'gunduz', borders: false } as const
-    const undated = [{ from: 'IST', to: 'LHR' }], dated = [{ from: 'IST', to: 'LHR', date: '2026-03-14' }]
-    expect(encodeRoute(undated, '9:16', look, '2026-12-23')).toBe('#v1=IST-LHR&t=gunduz&d=20261223')
-    expect(decodeRoute('#v1=IST-LHR&t=gunduz&d=20261223')!.today).toBe('2026-12-23')
-    expect(encodeRoute(dated, '9:16', look, '2026-12-23')).not.toContain('&d=')
-    expect(encodeRoute(undated, '9:16', { theme: 'uydu', borders: false }, '2026-12-23')).not.toContain('&d=')
-    for (const bad of ['', '2026', '20261399', 'abcdefgh']) expect(decodeRoute(`#v1=IST-LHR&t=gunduz&d=${bad}`)!.today).toBeUndefined()
+  it('kaldırılan Gündüz-Gece temasıyla kopyalanmış bağlantılar Uydu ile açılır', () => {
+    expect(decodeRoute('#v1=IST-LHR.0314&t=gunduz&d=20261223')).toMatchObject({ flights: [{ from: 'IST', to: 'LHR', date: '2026-03-14' }], look: { theme: 'uydu', borders: false } })
   })
   it('tanımadığı temada varsayılana döner', () => {
     expect(decodeRoute('#v1=IST-LHR&t=__proto__')!.look).toEqual(DEFAULT_LOOK)
