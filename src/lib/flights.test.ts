@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupByYear, isValidDate, makeFlight, MAX_FLIGHTS, moveDate, replaceFlight, sanitizeFlights, yearOfDate } from './flights'
+import { groupByYear, isValidDate, makeFlight, MAX_FLIGHTS, replaceFlight, sanitizeFlights, yearOfDate } from './flights'
 
 describe('sanitizeFlights', () => {
   it('geçersiz kayıtları ayıklar, geçersiz tarihi düşürür', () => {
@@ -43,10 +43,6 @@ describe('yıllara ayırma', () => {
 })
 
 describe('yıl değiştirme', () => {
-  it('tarihi yeni yıla taşır, olmayan günü düşürür', () => {
-    expect(moveDate('2024-05-20', 2025)).toBe('2025-05-20')
-    expect(moveDate('2024-02-29', 2025)).toBeUndefined()
-  })
   it('aynı yılda yerini korur, başka yılda sona geçer', () => {
     const [a, b, c] = [makeFlight('IST', 'LHR', 2026), makeFlight('LHR', 'IST', 2026), makeFlight('IST', 'ESB', 2025)] as const
     expect(replaceFlight([a, b, c], { ...a, to: 'CDG' }).map((f) => f.to)).toEqual(['CDG', 'IST', 'ESB'])

@@ -19,12 +19,6 @@ export const MAX_FLIGHTS = 50
 const MIN_YEAR = 1950
 export const isValidYear = (y: unknown): y is number => Number.isInteger(y) && (y as number) >= MIN_YEAR && (y as number) <= 2100
 
-/** Seçilebilen yıllar: gelecek yıldan geriye doğru. */
-export const yearOptions = (): number[] => {
-  const newest = new Date().getFullYear() + 1
-  return Array.from({ length: newest - MIN_YEAR + 1 }, (_, i) => newest - i)
-}
-
 let counter = 0
 export const makeFlight = (from: string, to: string, year = LEGACY_YEAR, date?: string): Flight => ({
   id: `${Date.now().toString(36)}-${counter++}`,
@@ -55,12 +49,6 @@ export function groupByYear(flights: Flight[]): { year: number; flights: Flight[
   return [...new Set(flights.map((f) => f.year))]
     .sort((a, b) => b - a)
     .map((year) => ({ year, flights: flights.filter((f) => f.year === year) }))
-}
-
-/** Tarihi başka bir yılın aynı gününe taşır; o gün yoksa (29 Şubat) tarih düşer. */
-export function moveDate(date: string, year: number): string | undefined {
-  const moved = `${year}${date.slice(4)}`
-  return isValidDate(moved, year) ? moved : undefined
 }
 
 /** Düzenlenen uçuşu yerine koyar; yılı değiştiyse yeni yılının sonuna taşır. */
