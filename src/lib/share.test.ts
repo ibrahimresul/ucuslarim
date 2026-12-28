@@ -67,6 +67,12 @@ describe('URL kodlama', () => {
   it('kaldırılan Gündüz-Gece temasıyla kopyalanmış bağlantılar Uydu ile açılır', () => {
     expect(decodeRoute('#v1=IST-LHR.0314&t=gunduz&d=20261223')).toMatchObject({ flights: [{ from: 'IST', to: 'LHR', date: '2026-03-14' }], look: { theme: 'uydu', borders: false } })
   })
+  it('2026 dışındaki yılı taşır', () => {
+    const hash = encodeRoute([{ from: 'IST', to: 'LHR', year: 2024, date: '2024-02-29' }], '9:16')
+    expect(hash).toBe('#v1=IST-LHR.0229&y=2024')
+    expect(decodeRoute(hash)!.flights).toMatchObject([{ year: 2024, date: '2024-02-29' }])
+    for (const y of ['', '&y=', '&y=x', '&y=9999']) expect(decodeRoute(`#v1=IST-LHR${y}`)!.flights[0]!.year).toBe(2026)
+  })
   it('tanımadığı temada varsayılana döner', () => {
     expect(decodeRoute('#v1=IST-LHR&t=__proto__')!.look).toEqual(DEFAULT_LOOK)
     expect(decodeRoute('#v1=IST-LHR&t=uydu.')!.look).toEqual({ theme: 'uydu', borders: false, flags: true })

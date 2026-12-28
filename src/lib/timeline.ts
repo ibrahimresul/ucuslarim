@@ -3,7 +3,7 @@
 import { geoInterpolate } from 'd3-geo'
 import { getAirport, type Airport } from './airports'
 import { distanceKm } from './geo'
-import type { Flight } from './flights'
+import { LEGACY_YEAR, type Flight } from './flights'
 
 export const MAX_DURATION = 60
 const INTRO = 1.8
@@ -29,6 +29,8 @@ type Kind = 'intro' | 'jump' | 'fly' | 'hold' | 'outro'
 export interface Segment { kind: Kind; leg: number; start: number; end: number }
 
 export interface Scene {
+  /** Uçuşların yılı; bir sahne tek bir yılı anlatır. */
+  year: number
   /** Rotadaki ülkelerin kodları: tekrarsız, ziyaret sırasıyla. */
   countries: string[]
   legs: Leg[]
@@ -119,6 +121,7 @@ export function createScene(flights: Flight[]): Scene {
   const used = new Map(legs.flatMap((l) => [l.from, l.to]).map((a) => [a.iata, a]))
   const countries = [...new Set([...used.values()].map((a) => a.cc))]
   return {
+    year: flights[0]?.year ?? LEGACY_YEAR,
     legs, segments, countries, duration: Math.min(t, MAX_DURATION),
     totals: { flights: legs.length, km, airports: used.size, countries: countries.length },
     center: centerOf(legs),

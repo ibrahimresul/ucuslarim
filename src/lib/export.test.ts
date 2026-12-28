@@ -13,7 +13,7 @@ describe('video kareleri', () => {
     expect(frameCount(60)).toBe(1800)
   })
   it('dosya adı biçimi ve gerçek uzantıyı taşır', () => {
-    expect(filenameFor('9:16', 'MP4')).toBe('2026-ucuslarim-9x16.mp4')
-    expect(filenameFor('1:1', 'WebM')).toBe('2026-ucuslarim-1x1.webm')
+    expect(filenameFor(2026, '9:16', 'MP4')).toBe('2026-ucuslarim-9x16.mp4')
+    expect(filenameFor(2024, '1:1', 'WebM')).toBe('2024-ucuslarim-1x1.webm')
   })
 })

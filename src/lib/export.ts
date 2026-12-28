@@ -1,5 +1,4 @@
 import { FORMATS, type Format } from './formats'
-import { YEAR } from './flights'
 import { prepareFlags } from './flags'
 import type { Look } from './look'
 import { prepareSurface, SurfaceError, surfaceReady } from './surface'
@@ -28,8 +27,8 @@ export interface ExportOptions {
 export const frameCount = (duration: number) => Math.max(1, Math.round(duration * FPS))
 export const frameTime = (i: number, duration: number) => (i >= frameCount(duration) - 1 ? duration : i / FPS)
 
-export const filenameFor = (format: Format, container: 'MP4' | 'WebM') =>
-  `${YEAR}-ucuslarim-${format.replace(':', 'x')}.${container.toLowerCase()}`
+export const filenameFor = (year: number, format: Format, container: 'MP4' | 'WebM') =>
+  `${year}-ucuslarim-${format.replace(':', 'x')}.${container.toLowerCase()}`
 
 export class UnsupportedError extends Error {}
 
@@ -131,7 +130,7 @@ async function withMediabunny(o: ExportOptions): Promise<ExportResult> {
   }
   const { buffer } = output.target
   if (!buffer) throw new Error('Video dosyası boş çıktı.')
-  return { blob: new Blob([buffer], { type: 'video/mp4' }), filename: filenameFor(format, 'MP4'), method: 'webcodecs', container: 'MP4' }
+  return { blob: new Blob([buffer], { type: 'video/mp4' }), filename: filenameFor(scene.year, format, 'MP4'), method: 'webcodecs', container: 'MP4' }
 }
 
 // ---- Yedek yol: MediaRecorder, gerçek zamanlı kayıt ----
@@ -208,7 +207,7 @@ async function withMediaRecorder(o: ExportOptions, mimeType: string): Promise<Ex
   const container = (recorder.mimeType || mimeType).startsWith('video/mp4') ? 'MP4' : 'WebM'
   const raw = new Blob(chunks, { type: container === 'MP4' ? 'video/mp4' : 'video/webm' })
   if (!raw.size) throw new Error('Kayıt boş çıktı.')
-  return { blob: await repack(raw, container), filename: filenameFor(format, container), method: 'recorder', container }
+  return { blob: await repack(raw, container), filename: filenameFor(scene.year, format, container), method: 'recorder', container }
 }
 
 /** MediaRecorder dosyalarında süre bilgisi eksik olur ve ileri sarılamaz; yeniden kodlamadan düzgün paketler. */

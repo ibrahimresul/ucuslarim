@@ -1,6 +1,5 @@
 import { geoGraticule10, geoOrthographic, geoPath, type GeoProjection } from 'd3-geo'
 import { airports } from './airports'
-import { YEAR } from './flights'
 import {
   cameraAt, clamp, kmAt, lerp, planeProgress, segmentAt, smooth,
   type Camera, type Leg, type LonLat, type Scene,
@@ -550,7 +549,7 @@ function drawText(ctx: Ctx, T: Theme, scene: Scene, t: number, L: Layout, w: num
 
   if (seg.kind === 'intro') {
     ctx.globalAlpha = smooth(p / 0.12) * (1 - smooth((p - 0.6) / 0.2))
-    text(ctx, `${YEAR}`, pad, L.caption - m * 0.02, m * 0.2, 800, T.ink)
+    text(ctx, `${scene.year}`, pad, L.caption - m * 0.02, m * 0.2, 800, T.ink)
     text(ctx, 'uçuşlarım', pad, L.caption + m * 0.07, m * 0.085, 400, T.soft)
   }
 
@@ -606,7 +605,7 @@ function drawSummary(ctx: Ctx, T: Theme, scene: Scene, p: number, L: Layout) {
   const reveal = (from: number) => smooth((p - from) / 0.12)
 
   ctx.globalAlpha = reveal(0.24)
-  text(ctx, `${YEAR} uçuşlarım`, r.x, r.y - m * 0.035, m * 0.06, 800, T.ink, r.w)
+  text(ctx, `${scene.year} uçuşlarım`, r.x, r.y - m * 0.035, m * 0.06, 800, T.ink, r.w)
 
   const step = r.h / rows.length
   rows.forEach(([label, value], i) => {

@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { AccountButton } from './components/AccountButton'
 import { Composer } from './components/Composer'
 import { FlightList } from './components/FlightList'
 import { HeroGlobe } from './components/HeroGlobe'
 import { SharedPanel } from './components/SharedPanel'
 import { Stage } from './components/Stage'
 import type { Format } from './lib/formats'
-import { flightKm, formatKm, loadFlights, makeFlight, MAX_FLIGHTS, saveFlights, YEAR, type Flight } from './lib/flights'
+import { flightKm, formatKm, groupByYear, loadFlights, makeFlight, MAX_FLIGHTS, replaceFlight, saveFlights, type Flight } from './lib/flights'
 import { loadLook, saveLook, type Look } from './lib/look'
 import { decodeRoute, type SharedRoute } from './lib/share'
 import { createScene } from './lib/timeline'
+import { useAccount } from './useAccount'
 import { useAssets } from './useAssets'
 
 const clearHash = () => history.replaceState(null, '', location.pathname + location.search)
@@ -26,11 +28,19 @@ export function App() {
   const [shared, setShared] = useState<SharedRoute | null>(initial === 'broken' ? null : initial)
   const [broken, setBroken] = useState(initial === 'broken')
   const [own, setOwn] = useState<Flight[]>(loadFlights)
+  // Yeni uçuşların ekleneceği yıl; açılışta uçuşu olan en yeni yıl
+  const [ownYear, setOwnYear] = useState(() => (own.length ? Math.max(...own.map((f) => f.year)) : new Date().getFullYear()))
+  const ofYear = useMemo(() => own.filter((f) => f.year === ownYear), [own, ownYear])
+  const groups = useMemo(() => groupByYear(own), [own])
+  // Kürede gösterilen yıl: seçili yılda uçuş yoksa uçuşu olan en yeni yıl
+  const viewed = ofYear.length > 0 ? undefined : groups[0]
   // undefined: son uçuşun vardığı yerden devam et · null: yeni kalkış seçilecek · kod: seçilmiş kalkış
   const [originChoice, setOriginChoice] = useState<string | null | undefined>(undefined)
   useEffect(() => saveFlights(own), [own])
+  const account = useAccount(own, setOwn)
 
-  const flights = shared?.flights ?? own
+  const flights = shared?.flights ?? viewed?.flights ?? ofYear
+  const year = shared?.flights[0]?.year ?? viewed?.year ?? ownYear
   const [format, setFormat] = useState<Format>(shared?.format ?? '9:16')
   // Bağlantıyla gelen görünüm, izleyenin kendi seçimini değiştirmez.
   const [ownLook, setOwnLook] = useState<Look>(loadLook)
@@ -46,6 +56,18 @@ export function App() {
   const edit = (update: (fs: Flight[]) => Flight[]) => {
     setPlaying(false)
     setOwn(update)
+  }
+
+  const showYear = (next: number) => {
+    setPlaying(false)
+    setOwnYear(next)
+    setOriginChoice(undefined)
+  }
+  const isFull = (y: number) => own.filter((f) => f.year === y).length >= MAX_FLIGHTS
+  /** Yılı değişen uçuş yeni yılının listesinde gösterilir. */
+  const saveFlight = (next: Flight) => {
+    edit((fs) => replaceFlight(fs, next))
+    if (next.year !== ownYear) showYear(next.year)
   }
 
   useEffect(() => {
@@ -81,23 +103,23 @@ export function App() {
     setOpen(false)
   }
 
-  const last = own.at(-1)
+  const last = ofYear.at(-1)
   const origin = originChoice === undefined ? (last?.to ?? null) : originChoice
-  const totalKm = useMemo(() => own.reduce((sum, f) => sum + flightKm(f), 0), [own])
-  const full = own.length >= MAX_FLIGHTS
+  const full = isFull(ownYear)
 
   const addFlight = (from: string, to: string) => {
     if (full) return
-    edit((fs) => [...fs, makeFlight(from, to)])
+    edit((fs) => [...fs, makeFlight(from, to, ownYear)])
     setOriginChoice(undefined)
   }
 
   return (
     <div className="app">
+      <AccountButton account={account} />
       <main className="panel">
         <HeroGlobe scene={scene} world={assets.world} />
         <header className="masthead">
-          <h1>{YEAR} {shared ? 'uçuşları' : 'uçuşlarım'}</h1>
+          <h1>{shared ? `${year} uçuşları` : 'Uçuşlarım'}</h1>
           <p>{shared ? 'Bu rota seninle bir bağlantıyla paylaşıldı.' : 'Nereden nereye uçtuysan sırayla ekle, gerisini küre anlatsın.'}</p>
         </header>
 
@@ -111,46 +133,52 @@ export function App() {
         {shared ? (
           <SharedPanel
             flights={flights}
+            year={year}
             hasOwn={own.length > 0}
+            replaces={own.some((f) => f.year === year)}
             onOwn={leaveShared}
-            onAdopt={() => { setOwn(shared.flights); setOwnLook(shared.look); setOriginChoice(undefined); leaveShared() }}
+            onAdopt={() => { setOwn((fs) => [...fs.filter((f) => f.year !== year), ...shared.flights]); setOwnLook(shared.look); showYear(year); leaveShared() }}
           />
         ) : (
           <>
             <Composer
+              year={ownYear}
               origin={origin}
               full={full}
               flags={look.flags}
               lastFlight={originChoice === undefined ? last : undefined}
-              canCancelFresh={originChoice !== undefined && own.length > 0}
+              canCancelFresh={originChoice !== undefined && ofYear.length > 0}
               onPick={(iata) => (origin ? addFlight(origin, iata) : setOriginChoice(iata))}
               onFresh={() => setOriginChoice(null)}
               onCancelFresh={() => setOriginChoice(undefined)}
               onReturn={(f) => addFlight(f.to, f.from)}
             />
-            {own.length > 0 ? (
-              <>
+            {groups.map((g) => (
+              <section key={g.year} className="year-group" aria-label={`${g.year} uçuşları`}>
                 <div className="list-head">
-                  <span>{own.length} uçuş</span>
-                  <span>{formatKm(totalKm)}</span>
+                  <h2>{g.year} <small>{g.flights.length} uçuş</small></h2>
+                  {groups.length > 1 && (
+                    <button type="button" aria-pressed={g.year === year} onClick={() => showYear(g.year)}>
+                      {g.year === year ? 'Kürede' : 'Kürede göster'}
+                    </button>
+                  )}
+                  <span>{formatKm(g.flights.reduce((sum, f) => sum + flightKm(f), 0))}</span>
                 </div>
-                <FlightList flights={own} onChange={edit} />
-              </>
-            ) : (
+                <FlightList flights={g.flights} flags={look.flags} isFull={isFull} onSave={saveFlight} onChange={edit} />
+              </section>
+            ))}
+            {groups.length === 0 && (
               <p className="empty">
                 Henüz uçuş yok. İlk kalkış havalimanını seç, sonra nereye uçtuğunu ekle. Her yeni seçim bir önceki varıştan devam eder.
               </p>
             )}
           </>
         )}
-        <footer className="credits">
-          Uçuşların yalnızca bu cihazda saklanır. Km, havalimanları arasındaki en kısa mesafedir. Veriler: OurAirports, Natural Earth, flag-icons. Uydu görüntüsü: NASA Earth Observatory.
-        </footer>
       </main>
       <Stage scene={scene} fromLink={shared !== null} flights={flights} assets={assets} format={format} onFormat={setFormat} look={look} onLook={setLook} playing={playing} onPlaying={setPlaying} open={open} onClose={close} />
       {flights.length > 0 && !open && (
         <div className="play-bar">
-          <button type="button" className="play" onClick={openStage}>Oynat</button>
+          <button type="button" className="play" onClick={openStage}>{!shared && groups.length > 1 ? `${year} uçuşlarını oynat` : 'Oynat'}</button>
         </div>
       )}
     </div>

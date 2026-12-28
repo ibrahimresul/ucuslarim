@@ -1,20 +1,23 @@
 import { FORMAT_KEYS, type Format } from './formats'
 import { DEFAULT_LOOK, toLook, type Look } from './look'
-import { sanitizeFlights, YEAR, type Flight } from './flights'
+import { isValidYear, LEGACY_YEAR, sanitizeFlights, type Flight } from './flights'
 
-// #v1=IST-LHR.0314~LHR-IST&b=1x1&t=uydu&s=1&f=0
-// Varsayılan değerler yazılmaz; b, t, s ve f olmayan eski bağlantılar bu yüzden eskisi gibi açılır.
+// #v1=IST-LHR.0314~LHR-IST&y=2025&b=1x1&t=uydu&s=1&f=0
+// Bir bağlantı tek bir yılın uçuşlarını taşır.
+// Varsayılan değerler yazılmaz; y, b, t, s ve f olmayan eski bağlantılar bu yüzden eskisi gibi açılır.
 // Bir ara kullanılan g=duz (düz harita) ayarı yok sayılır; o bağlantılar küreyle açılır.
 // Başındaki sürüm, biçim ileride değişirse eski bağlantıların açılmaya devam etmesi için.
 const PREFIX = 'v1='
 
 export interface SharedRoute { flights: Flight[]; format: Format; look: Look }
 
-export function encodeRoute(flights: Pick<Flight, 'from' | 'to' | 'date'>[], format: Format, look: Look = DEFAULT_LOOK): string {
+export function encodeRoute(flights: (Pick<Flight, 'from' | 'to' | 'date'> & { year?: number })[], format: Format, look: Look = DEFAULT_LOOK): string {
   const route = flights
     .map((f) => `${f.from}-${f.to}${f.date ? `.${f.date.slice(5).replace('-', '')}` : ''}`)
     .join('~')
+  const year = flights[0]?.year ?? LEGACY_YEAR
   const params = [
+    year !== LEGACY_YEAR && `&y=${year}`,
     format !== '9:16' && `&b=${format.replace(':', 'x')}`,
     look.theme !== DEFAULT_LOOK.theme && `&t=${look.theme}`,
     look.borders && '&s=1',
@@ -33,15 +36,18 @@ export function decodeRoute(hash: string): SharedRoute | null {
   }
   if (!text.startsWith(PREFIX)) return null
   const [route = '', ...params] = text.slice(PREFIX.length).split('&')
+  const param = (name: string) => /^\w+/.exec(params.find((p) => p.startsWith(`${name}=`))?.slice(name.length + 1) ?? '')?.[0].toLowerCase()
+  const y = Number(param('y'))
+  const year = isValidYear(y) ? y : LEGACY_YEAR
   const flights = route.split('~').map((part) => {
     const m = /^([A-Z]{3})-([A-Z]{3})(?:\.(\d{2})(\d{2}))?/i.exec(part)
     return m && {
       from: m[1]!.toUpperCase(),
       to: m[2]!.toUpperCase(),
-      date: m[3] ? `${YEAR}-${m[3]}-${m[4]}` : undefined,
+      year,
+      date: m[3] ? `${year}-${m[3]}-${m[4]}` : undefined,
     }
   })
-  const param = (name: string) => /^\w+/.exec(params.find((p) => p.startsWith(`${name}=`))?.slice(name.length + 1) ?? '')?.[0].toLowerCase()
   const wanted = param('b')?.replace('x', ':')
   return { flights: sanitizeFlights(flights), format: FORMAT_KEYS.find((f) => f === wanted) ?? '9:16', look: toLook(param('t'), param('s'), param('f')) }
 }

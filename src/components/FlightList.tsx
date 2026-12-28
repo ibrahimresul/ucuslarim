@@ -1,15 +1,21 @@
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
+import { useEffect, useRef, useState } from 'react'
 import { getAirport } from '../lib/airports'
-import { flightKm, formatKm, isValidDate, YEAR, type Flight } from '../lib/flights'
+import { flightKm, formatKm, dateRange, MAX_FLIGHTS, yearOfDate, type Flight } from '../lib/flights'
+import { FlightEditor } from './FlightEditor'
 
 interface Props {
   flights: Flight[]
+  flags: boolean
+  /** Yılda yeni uçuşa yer kalmadı mı? */
+  isFull: (year: number) => boolean
+  onSave: (flight: Flight) => void
   onChange: (update: (fs: Flight[]) => Flight[]) => void
 }
 
-export function FlightList({ flights, onChange }: Props) {
+export function FlightList({ flights, flags, isFull, onSave, onChange }: Props) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -41,9 +47,12 @@ export function FlightList({ flights, onChange }: Props) {
             <Row
               key={f.id}
               flight={f}
+              flags={flags}
               linkedPrev={flights[i - 1]?.to === f.from}
               linkedNext={flights[i + 1]?.from === f.to}
-              onDate={(date) => onChange((fs) => fs.map((x) => (x.id === f.id ? { ...x, date } : x)))}
+              isFull={isFull}
+              onSave={onSave}
+              onDate={(date) => onSave({ ...f, date, year: yearOfDate(date) ?? f.year })}
               onDelete={() => onChange((fs) => fs.filter((x) => x.id !== f.id))}
             />
           ))}
@@ -55,18 +64,37 @@ export function FlightList({ flights, onChange }: Props) {
 
 interface RowProps {
   flight: Flight
+  flags: boolean
   linkedPrev: boolean
   linkedNext: boolean
+  isFull: (year: number) => boolean
+  onSave: (flight: Flight) => void
   onDate: (date: string | undefined) => void
   onDelete: () => void
 }
 
-function Row({ flight, linkedPrev, linkedNext, onDate, onDelete }: RowProps) {
+function Row({ flight, flags, linkedPrev, linkedNext, isFull, onSave, onDate, onDelete }: RowProps) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: flight.id })
+  const [editing, setEditing] = useState(false)
+  const editButton = useRef<HTMLButtonElement>(null)
+  const wasEditing = useRef(false)
+  // Düzenleme kapanınca odak, açıldığı düğmeye döner.
+  useEffect(() => {
+    if (wasEditing.current && !editing) editButton.current?.focus()
+    wasEditing.current = editing
+  }, [editing])
   const from = getAirport(flight.from)!
   const to = getAirport(flight.to)!
   const label = `${from.city} – ${to.city}`
   const cls = ['flight', linkedPrev && 'linked-prev', linkedNext && 'linked-next', isDragging && 'dragging'].filter(Boolean).join(' ')
+
+  if (editing) {
+    return (
+      <li ref={setNodeRef} className="flight editing" style={{ transform: CSS.Translate.toString(transform), transition }}>
+        <FlightEditor flight={flight} flags={flags} isFull={isFull} onSave={(next) => { onSave(next); setEditing(false) }} onCancel={() => setEditing(false)} />
+      </li>
+    )
+  }
 
   return (
     <li ref={setNodeRef} className={cls} style={{ transform: CSS.Translate.toString(transform), transition }}>
@@ -85,20 +113,31 @@ function Row({ flight, linkedPrev, linkedNext, onDate, onDelete }: RowProps) {
           <input
           type="date"
           onClick={(e) => { try { e.currentTarget.showPicker() } catch { /* desteklenmiyorsa elle yazılır */ } }}
-          min={`${YEAR}-01-01`}
-          max={`${YEAR}-12-31`}
+          {...dateRange()}
           defaultValue={flight.date ?? ''}
           aria-label={`${label} uçuş tarihi (isteğe bağlı)`}
           onChange={(e) => {
-            if (isValidDate(e.target.value)) onDate(e.target.value)
+            const box = e.target
+            box.setCustomValidity('')
+            const year = yearOfDate(box.value)
+            if (year && year !== flight.year && isFull(year)) {
+              box.value = flight.date ?? ''
+              box.setCustomValidity(`${year} yılında zaten ${MAX_FLIGHTS} uçuş var.`)
+              box.reportValidity()
+            } else if (year) onDate(box.value)
             else if (e.target.value === '' && !e.target.validity.badInput) onDate(undefined)
           }}
           />
         </label>
       </div>
-      <button type="button" className="delete" onClick={onDelete} aria-label={`${label} uçuşunu sil`}>
-        <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M1.5 1.5l9 9m0-9l-9 9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
-      </button>
+      <div className="actions">
+        <button type="button" className="edit" ref={editButton} onClick={() => setEditing(true)} aria-label={`${label} uçuşunu düzenle`} title="Düzenle">
+          <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.5 13.5l.7-3.2 7.6-7.6a1.4 1.4 0 0 1 2 0l.5.5a1.4 1.4 0 0 1 0 2l-7.6 7.6zM9.6 3.9l2.5 2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        </button>
+        <button type="button" className="delete" onClick={onDelete} aria-label={`${label} uçuşunu sil`}>
+          <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M1.5 1.5l9 9m0-9l-9 9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
+        </button>
+      </div>
     </li>
   )
 }
