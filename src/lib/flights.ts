@@ -51,6 +51,17 @@ export function groupByYear(flights: Flight[]): { year: number; flights: Flight[
     .map((year) => ({ year, flights: flights.filter((f) => f.year === year) }))
 }
 
+/**
+ * Her yılın tarihli uçuşlarını eskiden yeniye dizer. Tarihsizler listedeki yerinde kalır,
+ * aynı günün uçuşları da kendi aralarındaki sırayı korur.
+ */
+export function sortByDate(flights: Flight[]): Flight[] {
+  const dated = new Map<number, Flight[]>()
+  for (const f of flights) if (f.date) dated.set(f.year, [...(dated.get(f.year) ?? []), f])
+  for (const fs of dated.values()) fs.sort((a, b) => (a.date! < b.date! ? -1 : a.date! > b.date! ? 1 : 0))
+  return flights.map((f) => (f.date ? dated.get(f.year)!.shift()! : f))
+}
+
 /** Düzenlenen uçuşu yerine koyar; yılı değiştiyse yeni yılının sonuna taşır. */
 export function replaceFlight(flights: Flight[], next: Flight): Flight[] {
   const old = flights.find((f) => f.id === next.id)

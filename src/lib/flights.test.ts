@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupByYear, isValidDate, makeFlight, MAX_FLIGHTS, replaceFlight, sanitizeFlights, yearOfDate } from './flights'
+import { groupByYear, isValidDate, makeFlight, MAX_FLIGHTS, replaceFlight, sanitizeFlights, sortByDate, yearOfDate } from './flights'
 
 describe('sanitizeFlights', () => {
   it('geçersiz kayıtları ayıklar, geçersiz tarihi düşürür', () => {
@@ -39,6 +39,18 @@ describe('yıllara ayırma', () => {
   it('yılı tarihten okur', () => {
     expect(yearOfDate('2024-02-29')).toBe(2024)
     for (const s of [undefined, '', '2025-02-29', '0202-01-01']) expect(yearOfDate(s)).toBeUndefined()
+  })
+})
+
+describe('tarihe göre sıralama', () => {
+  const f = (to: string, year: number, date?: string) => makeFlight('IST', to, year, date)
+  const order = (...fs: ReturnType<typeof f>[]) => sortByDate(fs).map((x) => x.to)
+  it('her yılı kendi içinde eskiden yeniye dizer', () => {
+    expect(order(f('LHR', 2026, '2026-05-01'), f('CDG', 2024, '2024-09-01'), f('BER', 2026, '2026-01-10'), f('ESB', 2024, '2024-02-01'))).toEqual(['BER', 'ESB', 'LHR', 'CDG'])
+  })
+  it('tarihsizi yerinde bırakır, aynı günün sırasını korur', () => {
+    expect(order(f('LHR', 2026), f('CDG', 2026, '2026-03-01'), f('BER', 2026, '2026-01-01'), f('ESB', 2026))).toEqual(['LHR', 'BER', 'CDG', 'ESB'])
+    expect(order(f('LHR', 2026, '2026-03-01'), f('CDG', 2026, '2026-03-01'))).toEqual(['LHR', 'CDG'])
   })
 })
 

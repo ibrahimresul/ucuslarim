@@ -6,7 +6,7 @@ import { HeroGlobe } from './components/HeroGlobe'
 import { SharedPanel } from './components/SharedPanel'
 import { Stage } from './components/Stage'
 import type { Format } from './lib/formats'
-import { flightKm, formatKm, groupByYear, loadFlights, makeFlight, MAX_FLIGHTS, replaceFlight, saveFlights, type Flight } from './lib/flights'
+import { flightKm, formatKm, groupByYear, loadFlights, makeFlight, MAX_FLIGHTS, replaceFlight, saveFlights, sortByDate, type Flight } from './lib/flights'
 import { loadLook, saveLook, type Look } from './lib/look'
 import { decodeRoute, type SharedRoute } from './lib/share'
 import { createScene } from './lib/timeline'
@@ -27,7 +27,7 @@ export function App() {
   const [initial] = useState(readHash)
   const [shared, setShared] = useState<SharedRoute | null>(initial === 'broken' ? null : initial)
   const [broken, setBroken] = useState(initial === 'broken')
-  const [own, setOwn] = useState<Flight[]>(loadFlights)
+  const [own, setOwn] = useState<Flight[]>(() => sortByDate(loadFlights()))
   // Yeni uçuşların ekleneceği yıl; açılışta uçuşu olan en yeni yıl
   const [ownYear, setOwnYear] = useState(() => (own.length ? Math.max(...own.map((f) => f.year)) : new Date().getFullYear()))
   const ofYear = useMemo(() => own.filter((f) => f.year === ownYear), [own, ownYear])
@@ -37,7 +37,8 @@ export function App() {
   // undefined: son uçuşun vardığı yerden devam et · null: yeni kalkış seçilecek · kod: seçilmiş kalkış
   const [originChoice, setOriginChoice] = useState<string | null | undefined>(undefined)
   useEffect(() => saveFlights(own), [own])
-  const account = useAccount(own, setOwn)
+  const replaceOwn = useCallback((fs: Flight[]) => setOwn(sortByDate(fs)), [])
+  const account = useAccount(own, replaceOwn)
 
   const flights = shared?.flights ?? viewed?.flights ?? ofYear
   const year = shared?.flights[0]?.year ?? viewed?.year ?? ownYear
@@ -55,7 +56,7 @@ export function App() {
   /** Liste değişince oynatma durur, önizleme yeni özeti gösterir. */
   const edit = (update: (fs: Flight[]) => Flight[]) => {
     setPlaying(false)
-    setOwn(update)
+    setOwn((fs) => sortByDate(update(fs)))
   }
 
   const showYear = (next: number) => {
@@ -137,7 +138,7 @@ export function App() {
             hasOwn={own.length > 0}
             replaces={own.some((f) => f.year === year)}
             onOwn={leaveShared}
-            onAdopt={() => { setOwn((fs) => [...fs.filter((f) => f.year !== year), ...shared.flights]); setOwnLook(shared.look); showYear(year); leaveShared() }}
+            onAdopt={() => { setOwn((fs) => sortByDate([...fs.filter((f) => f.year !== year), ...shared.flights])); setOwnLook(shared.look); showYear(year); leaveShared() }}
           />
         ) : (
           <>

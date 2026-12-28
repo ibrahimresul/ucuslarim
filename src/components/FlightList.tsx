@@ -85,6 +85,19 @@ function Row({ flight, flags, linkedPrev, linkedNext, isFull, onSave, onDate, on
   }, [editing])
   const from = getAirport(flight.from)!
   const to = getAirport(flight.to)!
+  // Klavyeyle yazarken satır yer değiştirmesin; tarih kutudan çıkınca işlenir.
+  const typing = useRef(false)
+  const commitDate = (box: HTMLInputElement) => {
+    if (box.value === (flight.date ?? '')) return
+    box.setCustomValidity('')
+    const year = yearOfDate(box.value)
+    if (year && year !== flight.year && isFull(year)) {
+      box.value = flight.date ?? ''
+      box.setCustomValidity(`${year} yılında zaten ${MAX_FLIGHTS} uçuş var.`)
+      box.reportValidity()
+    } else if (year) onDate(box.value)
+    else if (box.value === '' && !box.validity.badInput) onDate(undefined)
+  }
   const label = `${from.city} – ${to.city}`
   const cls = ['flight', linkedPrev && 'linked-prev', linkedNext && 'linked-next', isDragging && 'dragging'].filter(Boolean).join(' ')
 
@@ -115,18 +128,11 @@ function Row({ flight, flags, linkedPrev, linkedNext, isFull, onSave, onDate, on
           onClick={(e) => { try { e.currentTarget.showPicker() } catch { /* desteklenmiyorsa elle yazılır */ } }}
           {...dateRange()}
           defaultValue={flight.date ?? ''}
-          aria-label={`${label} uçuş tarihi (isteğe bağlı)`}
-          onChange={(e) => {
-            const box = e.target
-            box.setCustomValidity('')
-            const year = yearOfDate(box.value)
-            if (year && year !== flight.year && isFull(year)) {
-              box.value = flight.date ?? ''
-              box.setCustomValidity(`${year} yılında zaten ${MAX_FLIGHTS} uçuş var.`)
-              box.reportValidity()
-            } else if (year) onDate(box.value)
-            else if (e.target.value === '' && !e.target.validity.badInput) onDate(undefined)
-          }}
+          aria-label={`${label} uçuş tarihi`}
+          onKeyDown={(e) => { typing.current = true; if (e.key === 'Enter') commitDate(e.currentTarget) }}
+          onPointerDown={() => { typing.current = false }}
+          onChange={(e) => { if (!typing.current) commitDate(e.target) }}
+          onBlur={(e) => { typing.current = false; commitDate(e.target) }}
           />
         </label>
       </div>

@@ -37,7 +37,7 @@ export function FlightEditor({ flight, flags, isFull, onSave, onCancel }: Props)
       <AirportCombo id={`${id}-from`} flags={flags} selected={from} autoFocus onPick={setFrom} onType={() => setFrom(null)} />
       <label htmlFor={`${id}-to-input`}>Nereye</label>
       <AirportCombo id={`${id}-to`} flags={flags} selected={to} onPick={setTo} onType={() => setTo(null)} />
-      <label htmlFor={`${id}-date`}>Tarih (isteğe bağlı)</label>
+      <label htmlFor={`${id}-date`}>Tarih</label>
       <input ref={dateInput} id={`${id}-date`} className="editor-date" type="date" {...dateRange()} defaultValue={flight.date ?? ''} onChange={(e) => setYear(yearOfDate(e.target.value) ?? flight.year)} />
       <p role="status">{problem}</p>
       <div className="editor-actions">
